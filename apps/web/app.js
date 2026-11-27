@@ -2578,8 +2578,8 @@ $("share-start").addEventListener("click", async () => {
   const hint = $("share-hint").value;
   const degradation = $("share-degradation").value;
   try {
-    const pub = await room.localParticipant.setScreenShareEnabled(true, {
-      audio: true,
+    const share = (audio) => room.localParticipant.setScreenShareEnabled(true, {
+      audio,
       contentHint: hint === "auto" ? (fps > 30 ? "motion" : "detail") : hint,
       resolution: size ? { width: size[0], height: size[1], frameRate: fps } : { frameRate: fps },
       selfBrowserSurface: "exclude",
@@ -2591,6 +2591,20 @@ $("share-start").addEventListener("click", async () => {
       screenShareEncoding: { maxBitrate: shareBitrate(height, fps), maxFramerate: fps },
       ...(degradation === "auto" ? {} : { degradationPreference: degradation }),
     });
+    let pub;
+    let noSound = false;
+    try {
+      pub = await share(true);
+    } catch (e) {
+      // Windows sometimes cannot capture the system sound ("Could not start
+      // audio source", e.g. with some Bluetooth or virtual output devices):
+      // share the picture alone instead of nothing.
+      if (e.name !== "NotReadableError" && !/audio source/i.test(e.message || "")) throw e;
+      console.warn("screen share with sound failed, retrying without", e);
+      await room.localParticipant.setScreenShareEnabled(false).catch(() => {});
+      noSound = true;
+      pub = await share(false);
+    }
     const media = pub?.track?.mediaStreamTrack;
     if (!media) return; // picker cancelled
     // Browsers treat the capture size as a hint; enforce the limits.
@@ -2598,7 +2612,8 @@ $("share-start").addEventListener("click", async () => {
     if (size) Object.assign(limits, { width: { max: size[0] }, height: { max: size[1] } });
     await media.applyConstraints(limits).catch(() => {});
     const s = media.getSettings();
-    $("share-info").textContent = `Sharing ${s.width}×${s.height} @ up to ${fps} fps`;
+    $("share-info").textContent = `Sharing ${s.width}×${s.height} @ up to ${fps} fps`
+      + (noSound ? " (without sound: the browser could not capture it)" : "");
     $("share-info").hidden = false;
     $("share-start").hidden = true;
     $("share-stop").hidden = false;
