@@ -1988,19 +1988,35 @@ async function mediaEncryption(ch, saved) {
 }
 let e2eeWorker = null;
 
+/**
+ * Counts join attempts and leaves: a join that sees a newer number was
+ * overtaken (a second click, a move, leaving) and stops without touching
+ * the room of the newer attempt.
+ */
+let voiceGeneration = 0;
+let joiningChannelId = null;
+
 /** Joins a channel's voice; returns whether it worked. */
 async function joinVoice(ch, { quiet = false, sound = "connected" } = {}) {
   unlockAudio();
+  // A second click while the first join is still connecting changes nothing.
+  if (joiningChannelId === ch.id) return false;
+  const generation = ++voiceGeneration;
+  const current = () => generation === voiceGeneration;
+  joiningChannelId = ch.id;
   if (!quiet) setStatus(`Joining ${ch.name}…`);
   // Joining from another voice channel is a switch.
   if (sound === "connected" && voice.channel && voice.channel.id !== ch.id) sound = "channel-switched";
+  let room = null;
   try {
     const token = await api("POST", `/channels/${ch.id}/voice-token`, {});
-    await leaveVoice({ keepRejoin: true });
+    if (!current()) return false;
+    await dropRoom();
     const saved = settings.load();
     const encryption = await mediaEncryption(ch, saved);
+    if (!current()) return false;
     voice.mediaKeys = encryption?.mode === "keys" ? encryption.keyProvider : null;
-    const room = new LK.Room({
+    room = new LK.Room({
       adaptiveStream: true,
       dynacast: true,
       audioCaptureDefaults: {
@@ -2015,15 +2031,23 @@ async function joinVoice(ch, { quiet = false, sound = "connected" } = {}) {
     wireRoom(room);
     if (encryption) await room.setE2EEEnabled(true);
     await room.connect(token.url, token.token);
-    if (voice.room !== room) return false;
+    if (!current() || voice.room !== room) return false;
     await publishMic();
   } catch (e) {
-    await leaveVoice({ keepRejoin: true });
+    // Overtaken by a newer join or a leave: its room is not ours to close.
+    if (!current()) {
+      if (room && voice.room !== room) room.disconnect().catch(() => {});
+      return false;
+    }
+    console.warn("voice join failed", e);
+    await dropRoom();
     if (!quiet) {
       setStatus(`Cannot join voice: ${e.message || e}`, true);
       sounds.play("error");
     }
     return false;
+  } finally {
+    if (current()) joiningChannelId = null;
   }
   cancelRejoin();
   setStatus(`Connected to voice in ${ch.name}`);
@@ -2238,6 +2262,14 @@ function cleanupVoice() {
 
 async function leaveVoice({ keepRejoin = false } = {}) {
   if (!keepRejoin) cancelRejoin();
+  // Stops a join that is still connecting.
+  voiceGeneration++;
+  joiningChannelId = null;
+  await dropRoom();
+}
+
+/** Closes the current room, if any. */
+async function dropRoom() {
   const room = voice.room;
   if (!room) return;
   cleanupVoice();
