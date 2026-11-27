@@ -88,6 +88,16 @@
           </div>
           <label>Microphone <select id="input-device"></select></label>
           <label>Output <select id="output-device"></select></label>
+          <label>End-to-end encryption of voice and video
+            <select id="e2ee-mode">
+              <option value="off" selected>Off</option>
+              <option value="keys">With channel keys (preview)</option>
+            </select>
+          </label>
+          <p class="muted">Preview: everyone in the voice channel must choose the same, otherwise you do not hear each other. Takes effect on the next join.</p>
+        </details>
+        <details id="video-settings">
+          <summary>Video settings</summary>
           <div class="row">
             <label>Camera <select id="camera-device"></select></label>
             <label>Quality
@@ -126,13 +136,6 @@
             <input id="low-latency" type="checkbox" checked> Low-latency video playback
           </label>
           <p id="low-latency-hint" class="muted" hidden>Takes effect after restarting Tinlink.</p>
-          <label>End-to-end encryption of voice and video
-            <select id="e2ee-mode">
-              <option value="off" selected>Off</option>
-              <option value="keys">With channel keys (preview)</option>
-            </select>
-          </label>
-          <p class="muted">Preview: everyone in the voice channel must choose the same, otherwise you do not hear each other. Takes effect on the next join.</p>
         </details>
         <details id="sound-settings">
           <summary>Sounds</summary>

@@ -862,12 +862,14 @@ mark {
 }
 
 #voice-settings,
+#video-settings,
 #sound-settings {
   margin-top: 6px;
   font-size: 13px;
 }
 
 #voice-settings summary,
+#video-settings summary,
 #sound-settings summary {
   cursor: pointer;
   color: var(--muted);

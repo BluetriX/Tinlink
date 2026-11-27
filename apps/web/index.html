@@ -73,6 +73,24 @@
           <div class="level"><div class="fill" id="level-fill"></div><div class="mark" id="level-mark"></div></div>
           <label>Microphone <select id="input-device"></select></label>
           <label>Output <select id="output-device"></select></label>
+          <label class="inline"><input type="checkbox" id="low-latency"> Low-latency playback</label>
+          <p class="hint">Plays voice and screens as early as possible. Saves a few to some tens of milliseconds, but on a shaky connection you may hear more crackles or see more stutter.</p>
+          <div class="row">
+            <label>End-to-end encryption of voice and video
+              <select id="e2ee-mode">
+                <option value="off" selected>Off</option>
+                <option value="keys">With channel keys (preview)</option>
+                <option value="test">With a test key</option>
+              </select>
+            </label>
+            <label id="e2ee-test-key-row" hidden>Test key
+              <input id="e2ee-test-key" type="password" autocomplete="off">
+            </label>
+          </div>
+          <p class="hint">Preview: everyone in the voice channel must choose the same here, otherwise you do not hear each other. The desktop app only supports the test key so far. Takes effect on the next join.</p>
+        </details>
+        <details id="video-settings">
+          <summary>Video settings</summary>
           <div class="row">
             <label>Camera <select id="camera-device"></select></label>
             <label>Quality
@@ -116,21 +134,6 @@
               </select>
             </label>
           </div>
-          <label class="inline"><input type="checkbox" id="low-latency"> Low-latency playback</label>
-          <p class="hint">Plays voice and screens as early as possible. Saves a few to some tens of milliseconds, but on a shaky connection you may hear more crackles or see more stutter.</p>
-          <div class="row">
-            <label>End-to-end encryption of voice and video
-              <select id="e2ee-mode">
-                <option value="off" selected>Off</option>
-                <option value="keys">With channel keys (preview)</option>
-                <option value="test">With a test key</option>
-              </select>
-            </label>
-            <label id="e2ee-test-key-row" hidden>Test key
-              <input id="e2ee-test-key" type="password" autocomplete="off">
-            </label>
-          </div>
-          <p class="hint">Preview: everyone in the voice channel must choose the same here, otherwise you do not hear each other. The desktop app only supports the test key so far. Takes effect on the next join.</p>
         </details>
         <details id="sound-settings">
           <summary>Sounds</summary>

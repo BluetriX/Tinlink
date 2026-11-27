@@ -1844,14 +1844,22 @@ function transmitting() {
   return voiceMode() === "pushToTalk" ? voice.pttDown : voice.vaOpen;
 }
 
-/** Mutes or unmutes the published microphone to match PTT / voice activation. */
-function applyTransmit() {
+/**
+ * Matches the microphone to the mute button, push-to-talk and voice
+ * activation. Only the mute button mutes the track, which others see as
+ * "muted"; push-to-talk and voice activation just switch the captured audio
+ * off, which sends nearly nothing (Opus DTX) and shows nothing.
+ */
+async function applyTransmit() {
   const track = voice.micTrack;
   if (!track) return;
-  const on = transmitting();
-  if (on === track.isMuted) {
-    (on ? track.unmute() : track.mute()).catch(() => {});
+  const selfMuted = !!settings.load().selfMuted;
+  if (selfMuted !== track.isMuted) {
+    await (selfMuted ? track.mute() : track.unmute()).catch(() => {});
   }
+  // Unmuting switches the audio on, so this comes after it.
+  const on = transmitting();
+  if (track.mediaStreamTrack) track.mediaStreamTrack.enabled = on;
   $("tx").textContent = on ? "transmitting" : "not transmitting";
   $("tx").classList.toggle("on", on);
 }
@@ -2068,7 +2076,8 @@ async function publishMic() {
       deviceId: settings.load().inputDevice || undefined,
     });
     await startMeter(voice.micTrack);
-    if (!transmitting()) await voice.micTrack.mute();
+    if (settings.load().selfMuted) await voice.micTrack.mute();
+    voice.micTrack.mediaStreamTrack.enabled = transmitting();
     await room.localParticipant.publishTrack(voice.micTrack, {
       source: LK.Track.Source.Microphone, dtx: true, red: true,
     });
@@ -2781,7 +2790,7 @@ $("input-device").addEventListener("change", async () => {
   await run(async () => {
     await track.restartTrack({ deviceId: id || undefined });
     await startMeter(track);
-    applyTransmit();
+    await applyTransmit();
   });
 });
 
@@ -2803,6 +2812,7 @@ $("camera-device").addEventListener("change", async () => {
 // Device labels are only visible after the first microphone permission.
 navigator.mediaDevices?.addEventListener?.("devicechange", loadAudioDevices);
 $("voice-settings").addEventListener("toggle", loadAudioDevices);
+$("video-settings").addEventListener("toggle", loadAudioDevices);
 
 window.addEventListener("beforeunload", () => {
   voice.room?.disconnect();

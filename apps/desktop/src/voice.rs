@@ -1,9 +1,10 @@
 //! Push-to-talk and voice activation.
 //!
-//! The microphone track stays published for the whole session; transmitting
-//! is toggled by muting the track. A muted track sends nothing (Opus DTX),
-//! and unmuting takes effect with the next 10 ms capture frame, so the key
-//! press itself adds no latency.
+//! The microphone track stays published for the whole session. The mute
+//! button mutes the track (others see "muted"); push-to-talk and voice
+//! activation only enable or disable it, which sends nearly nothing while
+//! off (Opus DTX) and takes effect with the next 10 ms capture frame, so the
+//! key press itself adds no latency.
 
 use std::sync::Mutex;
 
@@ -66,17 +67,21 @@ impl Inner {
         }
     }
 
+    /// Only the user's own mute mutes the track, which others see as
+    /// "muted". Push-to-talk and voice activation just switch the captured
+    /// audio off, which sends nearly nothing (Opus DTX) and shows nothing.
     fn apply(&self) {
         let Some((mic, rt)) = &self.mic else { return };
-        let on = self.transmitting();
-        if on == mic.is_muted() {
-            let _rt = rt.enter();
-            if on {
-                mic.unmute();
-            } else {
+        let _rt = rt.enter();
+        if self.self_muted != mic.is_muted() {
+            if self.self_muted {
                 mic.mute();
+            } else {
+                mic.unmute();
             }
         }
+        // Unmuting switches the audio on, so this comes after it.
+        mic.rtc_track().set_enabled(self.transmitting());
     }
 }
 
@@ -138,21 +143,21 @@ impl Voice {
         }
     }
 
-    /// Forces the track's enabled state to match the voice state. Needed
-    /// after (re)publishing: muting an unpublished track only sets a flag
-    /// that the new sender does not pick up, and `mute()` is a no-op while
-    /// the flag already says muted.
+    /// Forces the track's mute and enabled state to match the voice state.
+    /// Needed after (re)publishing: muting an unpublished track only sets a
+    /// flag that the new sender does not pick up, and `mute()` is a no-op
+    /// while the flag already says muted.
     pub fn resync(&self) {
         let inner = self.inner.lock().unwrap();
         let Some((mic, rt)) = &inner.mic else { return };
-        let on = inner.transmitting();
         let _rt = rt.enter();
-        mic.rtc_track().set_enabled(on);
-        if on {
-            mic.unmute();
-        } else {
+        mic.rtc_track().set_enabled(!inner.self_muted);
+        if inner.self_muted {
             mic.mute();
+        } else {
+            mic.unmute();
         }
+        mic.rtc_track().set_enabled(inner.transmitting());
     }
 
     pub fn transmitting(&self) -> bool {
