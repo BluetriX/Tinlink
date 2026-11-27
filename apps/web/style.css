@@ -1290,3 +1290,22 @@ button.danger {
   width: 3.5em;
   text-align: center;
 }
+
+/* A screen or camera tile in fullscreen: the video fills it. */
+.screen:fullscreen,
+.camera:fullscreen {
+  max-height: none;
+  border-radius: 0;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.screen:fullscreen video,
+.camera:fullscreen video {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}

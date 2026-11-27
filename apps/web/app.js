@@ -2530,11 +2530,7 @@ function showScreen(participant, track) {
   const video = track.attach();
   video.muted = true;
   video.playsInline = true;
-  video.title = "Double-click for fullscreen";
-  video.addEventListener("dblclick", () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else video.requestFullscreen().catch(() => {});
-  });
+  liveVideo(video);
   const tile = el("div", { class: "screen", dataset: { sid: track.sid, identity: participant.identity } },
     video,
     el("span", { class: "label", textContent: `${participant.name || participant.identity} - screen` }),
@@ -2547,6 +2543,23 @@ function showScreen(participant, track) {
       },
     }));
   $("stage").append(tile);
+}
+
+/**
+ * A live video: a double click toggles fullscreen and clicks never pause it.
+ * Fullscreen goes to the tile, not the video, so the browser shows no player
+ * controls, where a click would pause the stream.
+ */
+function liveVideo(video) {
+  video.title = "Double-click for fullscreen";
+  video.controls = false;
+  video.addEventListener("dblclick", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else (video.parentElement || video).requestFullscreen().catch(() => {});
+  });
+  video.addEventListener("pause", () => {
+    if (video.isConnected) video.play().catch(() => {});
+  });
 }
 
 function watchScreen(p) {
@@ -2616,11 +2629,7 @@ function showCamera(participant, track) {
   const video = track.attach();
   video.muted = true;
   video.playsInline = true;
-  video.title = "Double-click for fullscreen";
-  video.addEventListener("dblclick", () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else video.requestFullscreen().catch(() => {});
-  });
+  liveVideo(video);
   const name = participant.name || participant.identity;
   const tile = el("div", {
     class: `camera${participant.isLocal ? " local" : ""}${voice.speaking.speaking.has(participant.identity) ? " speaking" : ""}`,
