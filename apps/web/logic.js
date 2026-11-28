@@ -469,3 +469,71 @@ export function groupReactions(reactions, myId) {
   }
   return [...groups.values()];
 }
+
+/** Keywords highlighted in code blocks, shared by the common languages. */
+const CODE_KEYWORDS = new Set(`
+  abstract and as async await break case catch class const continue def default defer del delete do elif else enum
+  except export extends false final finally fn for from func function go if impl import in instanceof interface is
+  lambda let loop match mod module mut new nil none not null or package pass private protected pub public raise
+  return self static struct super switch this throw throws trait true try type typeof undefined union unsafe use
+  var void where while with yield select insert update from where join on group by order having limit values into
+  create table drop alter set begin end then local echo fi esac done
+`.trim().split(/\s+/));
+
+/** Languages whose line comments start with "#". */
+const HASH_COMMENTS = new Set(["py", "python", "sh", "bash", "zsh", "shell", "ps1", "powershell", "yaml", "yml", "toml", "rb", "ruby", "r", "perl", "conf", "ini", "dockerfile", "make", "nix"]);
+/** Languages whose line comments start with "--". */
+const DASH_COMMENTS = new Set(["sql", "lua", "haskell", "hs", "elm"]);
+
+/**
+ * Splits code into tokens for highlighting: [{ type, text }] with type
+ * "comment", "string", "number", "keyword" or "plain". A small generic
+ * tokenizer, not a parser: good enough for chat snippets in any language.
+ */
+export function highlightCode(code, lang = "") {
+  lang = lang.toLowerCase();
+  const line = HASH_COMMENTS.has(lang) ? "#" : DASH_COMMENTS.has(lang) ? "--" : "//";
+  const lineComment = line === "#" ? "#[^\\n]*" : line === "--" ? "--[^\\n]*" : "\\/\\/[^\\n]*";
+  const block = line === "#" ? "" : "|\\/\\*[\\s\\S]*?(?:\\*\\/|$)";
+  const pattern = new RegExp(
+    `(${lineComment}${block})` +
+    "|(\"(?:[^\"\\\\\\n]|\\\\.)*\"?|'(?:[^'\\\\\\n]|\\\\.)*'?|`(?:[^`\\\\]|\\\\.)*`?)" +
+    "|\\b(0x[\\da-f]+|\\d[\\d_]*(?:\\.\\d+)?(?:e[+-]?\\d+)?)\\b" +
+    "|([A-Za-z_][\\w]*)",
+    "gi",
+  );
+  const tokens = [];
+  const push = (type, text) => {
+    const last = tokens.at(-1);
+    if (last && last.type === type) last.text += text;
+    else tokens.push({ type, text });
+  };
+  let last = 0;
+  for (const m of code.matchAll(pattern)) {
+    if (m.index > last) push("plain", code.slice(last, m.index));
+    if (m[1]) push("comment", m[0]);
+    else if (m[2]) push("string", m[0]);
+    else if (m[3]) push("number", m[0]);
+    else push(CODE_KEYWORDS.has(m[4].toLowerCase()) && (lang === "sql" || m[4] === m[4].toLowerCase()) ? "keyword" : "plain", m[0]);
+    last = m.index + m[0].length;
+  }
+  if (last < code.length) push("plain", code.slice(last));
+  return tokens;
+}
+
+/**
+ * Wraps the selection [start, end) of `text` in formatting marks; with no
+ * selection the marks are inserted and the caret goes between them.
+ * Returns the new text and selection.
+ */
+export function wrapSelection(text, start, end, before, after = before) {
+  let open = before;
+  // A code block starts on its own line.
+  if (before.startsWith("```") && start > 0 && text[start - 1] !== "\n") open = `\n${before}`;
+  const selected = text.slice(start, end);
+  return {
+    text: text.slice(0, start) + open + selected + after + text.slice(end),
+    start: start + open.length,
+    end: start + open.length + selected.length,
+  };
+}

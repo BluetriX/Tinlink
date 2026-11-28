@@ -242,3 +242,21 @@ test("reactions", async () => {
   assert.deepEqual(groups, [
     { emoji: "👍", users: ["a", "me"], mine: "3" }, { emoji: "😂", users: ["me"], mine: "2" }]);
 });
+
+test("code highlighting", async () => {
+  const { highlightCode } = await import("../logic.js");
+  const types = (code, lang) => highlightCode(code, lang).filter((t) => t.type !== "plain").map((t) => [t.type, t.text]);
+  assert.deepEqual(types('const a = "x // y"; // note\nreturn 42;', "js"), [
+    ["keyword", "const"], ["string", '"x // y"'], ["comment", "// note"], ["keyword", "return"], ["number", "42"]]);
+  assert.deepEqual(types("# hi\nif x: pass", "py"), [["comment", "# hi"], ["keyword", "if"], ["keyword", "pass"]]);
+  assert.deepEqual(types("SELECT 1 -- one", "sql"), [["keyword", "SELECT"], ["number", "1"], ["comment", "-- one"]]);
+  assert.deepEqual(types("Return x1 /* open"), [["comment", "/* open"]]);
+  assert.equal(highlightCode("a 'b\\'c' d").map((t) => t.text).join(""), "a 'b\\'c' d");
+});
+
+test("formatting buttons wrap the selection", async () => {
+  const { wrapSelection } = await import("../logic.js");
+  assert.deepEqual(wrapSelection("say hi now", 4, 6, "**"), { text: "say **hi** now", start: 6, end: 8 });
+  assert.deepEqual(wrapSelection("ab", 2, 2, "*"), { text: "ab**", start: 3, end: 3 });
+  assert.deepEqual(wrapSelection("look x", 5, 6, "```\n", "\n```"), { text: "look \n```\nx\n```", start: 10, end: 11 });
+});

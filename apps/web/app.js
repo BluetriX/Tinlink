@@ -3,7 +3,7 @@
 import {
   COMPRESSORS, Gate, MutedSpeechDetector, SpeakingTracker, TypingTracker, can, cameraGrid, cameraSize, highlightRanges, searchTerms, inputName, isUnread,
   mentionCandidates, mentionQuery, shareBitrate,
-  shareSize, sortMembers, typingText, mentionedNames, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions,
+  shareSize, sortMembers, typingText, mentionedNames, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions, highlightCode, wrapSelection,
 } from "./logic.js";
 import { createSettings, hasSettings } from "./admin.js";
 import { avatar, chooseAndUpload, imageUrl, initials } from "./images.js";
@@ -805,7 +805,9 @@ function renderFormatted(nodes) {
       case "code":
         return el("code", { textContent: n.text });
       case "codeblock":
-        return el("pre", { class: "codeblock" }, el("code", { textContent: n.text }));
+        return el("pre", { class: "codeblock" }, el("code", {},
+          ...highlightCode(n.text, n.lang).map((t) => (t.type === "plain"
+            ? document.createTextNode(t.text) : el("span", { class: `tok-${t.type}`, textContent: t.text })))));
       case "bold":
         return el("strong", {}, ...renderFormatted(n.children));
       case "italic":
@@ -1261,6 +1263,25 @@ function autosizeInput() {
   input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
 }
 
+/** Puts formatting marks around the selection of the message box. */
+function applyFormat(mark) {
+  const input = $("message-input");
+  const [before, after] = mark === "```" ? ["```\n", "\n```"] : [mark, mark];
+  const r = wrapSelection(input.value, input.selectionStart, input.selectionEnd, before, after);
+  input.focus();
+  // execCommand keeps the browser's undo history; fall back to a plain set.
+  input.setSelectionRange(0, input.value.length);
+  if (!document.execCommand("insertText", false, r.text)) input.value = r.text;
+  input.setSelectionRange(r.start, r.end);
+  autosizeInput();
+}
+
+for (const button of $("format-bar").querySelectorAll("button")) {
+  // Keep the focus (and selection) in the message box.
+  button.addEventListener("mousedown", (ev) => ev.preventDefault());
+  button.addEventListener("click", () => applyFormat(button.dataset.wrap));
+}
+
 $("message-input").addEventListener("input", () => {
   autosizeInput();
   updateAutocomplete();
@@ -1284,6 +1305,11 @@ $("message-input").addEventListener("keydown", (ev) => {
       hideAutocomplete();
       return;
     }
+  }
+  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === "b" || ev.key === "i")) {
+    ev.preventDefault();
+    applyFormat(ev.key === "b" ? "**" : "*");
+    return;
   }
   // Enter starts a new line; Ctrl+Enter (Cmd+Enter on a Mac) sends.
   if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
