@@ -798,10 +798,37 @@ dialog h2 {
   font-size: 12px;
 }
 
-.screen .close {
+.screen .screen-actions {
   position: absolute;
   right: 6px;
   top: 6px;
+  display: flex;
+  gap: 4px;
+}
+
+.screen .popped-note {
+  display: none;
+}
+
+.screen.popped {
+  flex: 1 1 100%;
+  background: var(--panel-2);
+}
+
+.screen.popped video,
+.screen.popped .label,
+.screen.popped .screen-actions {
+  display: none;
+}
+
+.screen.popped .popped-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* Webcams: a grid sized so that all tiles fit into about half the height. */

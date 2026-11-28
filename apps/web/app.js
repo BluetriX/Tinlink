@@ -3176,18 +3176,84 @@ function showScreen(participant, track) {
   video.muted = true;
   video.playsInline = true;
   liveVideo(video);
+  const name = `${participant.name || participant.identity} - screen`;
   const tile = el("div", { class: "screen", dataset: { sid: track.sid, identity: participant.identity } },
     video,
-    el("span", { class: "label", textContent: `${participant.name || participant.identity} - screen` }),
-    el("button", {
-      type: "button", class: "small close", textContent: "Close", title: "Close (reopen with Watch)",
-      onclick: () => {
-        track.detach(video);
-        tile.remove();
-        renderParticipants();
-      },
-    }));
+    el("span", { class: "label", textContent: name }),
+    el("div", { class: "screen-actions" },
+      el("button", {
+        type: "button", class: "small", textContent: "Pop out", title: "Show in a separate window",
+        onclick: () => popOutScreen(tile, video, name),
+      }),
+      el("button", {
+        type: "button", class: "small", textContent: "Close", title: "Close (reopen with Watch)",
+        onclick: () => {
+          tile.popout?.close();
+          track.detach(video);
+          tile.remove();
+          renderParticipants();
+        },
+      })),
+    el("div", { class: "popped-note" },
+      el("span", { textContent: `${name} is shown in a separate window.` }),
+      el("button", { type: "button", class: "small", textContent: "Bring back", onclick: () => tile.popout?.close() })));
   $("stage").append(tile);
+}
+
+/**
+ * Shows a screen share in its own browser window (e.g. on a second
+ * monitor). The window plays the same stream; the tile shrinks to a note
+ * until the window closes, and the window closes when the share ends.
+ */
+function popOutScreen(tile, video, name) {
+  if (tile.popout && !tile.popout.closed) {
+    tile.popout.focus();
+    return;
+  }
+  const ratio = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
+  const width = Math.min(1280, screen.availWidth - 40);
+  const win = window.open("", `screen-${tile.dataset.sid}`,
+    `popup,width=${width},height=${Math.round(width / ratio)}`);
+  if (!win) {
+    setStatus("The browser blocked the window; allow pop-ups for this site.", true);
+    return;
+  }
+  const doc = win.document;
+  doc.title = `${name} - Tinlink`;
+  Object.assign(doc.body.style, { margin: "0", background: "#000", overflow: "hidden" });
+  const big = doc.createElement("video");
+  Object.assign(big.style, { width: "100vw", height: "100vh", objectFit: "contain", display: "block" });
+  big.muted = true;
+  big.autoplay = true;
+  big.playsInline = true;
+  big.srcObject = video.srcObject;
+  big.title = "Double-click for fullscreen";
+  big.addEventListener("dblclick", () => {
+    if (doc.fullscreenElement) doc.exitFullscreen();
+    else big.requestFullscreen().catch(() => {});
+  });
+  // Clicks must not pause a live stream.
+  big.addEventListener("pause", () => big.play().catch(() => {}));
+  doc.body.replaceChildren(big);
+  big.play().catch(() => {});
+  tile.popout = win;
+  tile.classList.add("popped");
+  video.pause();
+  const restore = () => {
+    clearInterval(watch);
+    tile.popout = null;
+    tile.classList.remove("popped");
+    if (tile.isConnected) video.play().catch(() => {});
+  };
+  // The window has no script of its own; watch it from here.
+  const watch = setInterval(() => {
+    if (win.closed) restore();
+    else if (!tile.isConnected) {
+      win.close();
+      restore();
+    }
+  }, 500);
+  window.addEventListener("pagehide", () => win.close(), { once: true });
 }
 
 /**
@@ -3203,7 +3269,8 @@ function liveVideo(video) {
     else (video.parentElement || video).requestFullscreen().catch(() => {});
   });
   video.addEventListener("pause", () => {
-    if (video.isConnected) video.play().catch(() => {});
+    // A popped-out screen plays in its own window instead.
+    if (video.isConnected && !video.closest(".popped")) video.play().catch(() => {});
   });
 }
 
