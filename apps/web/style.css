@@ -1309,3 +1309,8 @@ button.danger {
   max-height: none;
   object-fit: contain;
 }
+
+.message .text a {
+  color: var(--accent);
+  text-decoration: underline;
+}

@@ -321,3 +321,45 @@ export function mentionedNames(text) {
   }
   return names;
 }
+
+const URL_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"]+/giu;
+const CLOSING = { ")": "(", "]": "[", "}": "{" };
+
+/**
+ * Splits message text into plain parts and links: [{ text }] or
+ * [{ text, href }]. Only http(s) URLs and "www." hosts become links;
+ * trailing punctuation and unbalanced closing brackets stay outside.
+ */
+export function linkSegments(text) {
+  const parts = [];
+  let last = 0;
+  for (const match of text.matchAll(URL_PATTERN)) {
+    let url = match[0];
+    for (;;) {
+      const end = url.at(-1);
+      if (/[.,;:!?'*_~]/.test(end)) url = url.slice(0, -1);
+      else if (CLOSING[end] && count(url, end) > count(url, CLOSING[end])) url = url.slice(0, -1);
+      else break;
+    }
+    const href = /^www\./i.test(url) ? `https://${url}` : url;
+    if (!isLinkable(href)) continue;
+    if (match.index > last) parts.push({ text: text.slice(last, match.index) });
+    parts.push({ text: url, href });
+    last = match.index + url.length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) });
+  return parts;
+}
+
+function count(text, char) {
+  return text.split(char).length - 1;
+}
+
+function isLinkable(href) {
+  try {
+    const url = new URL(href);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.hostname.includes(".");
+  } catch {
+    return false;
+  }
+}

@@ -194,3 +194,16 @@ test("mentioned names match the server", () => {
   assert.deepEqual(mentionedNames("@x-"), ["x"]);
   assert.deepEqual(mentionedNames("no mention @"), []);
 });
+
+test("links in message text", async () => {
+  const { linkSegments } = await import("../logic.js");
+  const links = (text) => linkSegments(text).filter((p) => p.href).map((p) => [p.text, p.href]);
+  assert.deepEqual(linkSegments("no links here"), [{ text: "no links here" }]);
+  assert.deepEqual(linkSegments("see https://example.com/a?b=1."), [
+    { text: "see " }, { text: "https://example.com/a?b=1", href: "https://example.com/a?b=1" }, { text: "." }]);
+  assert.deepEqual(links("www.heise.de, cool"), [["www.heise.de", "https://www.heise.de"]]);
+  assert.deepEqual(links("(https://de.wikipedia.org/wiki/Foo_(Bar))"), [["https://de.wikipedia.org/wiki/Foo_(Bar)", "https://de.wikipedia.org/wiki/Foo_(Bar)"]]);
+  assert.deepEqual(links("javascript:alert(1) ftp://x.y http://nodot"), []);
+  assert.deepEqual(links("a http://a.de b https://b.de/x!"), [["http://a.de", "http://a.de"], ["https://b.de/x", "https://b.de/x"]]);
+  assert.deepEqual(links("awww.foo.de"), []);
+});

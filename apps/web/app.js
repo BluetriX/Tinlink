@@ -3,7 +3,7 @@
 import {
   COMPRESSORS, Gate, MutedSpeechDetector, SpeakingTracker, TypingTracker, can, cameraGrid, cameraSize, highlightRanges, searchTerms, inputName, isUnread,
   mentionCandidates, mentionQuery, shareBitrate,
-  shareSize, sortMembers, typingText, mentionedNames,
+  shareSize, sortMembers, typingText, mentionedNames, linkSegments,
 } from "./logic.js";
 import { createSettings, hasSettings } from "./admin.js";
 import { avatar, chooseAndUpload, imageUrl, initials } from "./images.js";
@@ -784,8 +784,15 @@ function renderMessage(m) {
         el("span", { textContent: formatTime(m.created_at) + (m.edited_at ? " (edited)" : "") }),
         actions),
       m.locked ? el("div", { class: "text muted", textContent: "Encrypted message; its key has not reached this browser yet." })
-        : m.content ? el("div", { class: "text", textContent: m.content }) : null,
+        : m.content ? el("div", { class: "text" }, ...renderText(m.content)) : null,
       ...(m.attachments || []).map(renderAttachment)));
+}
+
+/** Message text with http(s) links made clickable; links open in a new tab. */
+function renderText(text) {
+  return linkSegments(text).map((part) => part.href
+    ? el("a", { href: part.href, textContent: part.text, target: "_blank", rel: "noopener noreferrer nofollow" })
+    : document.createTextNode(part.text));
 }
 
 /** What we know about a user: name, display name and avatar. */
