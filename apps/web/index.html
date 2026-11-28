@@ -9,12 +9,13 @@
 <body>
   <!-- Login -->
   <main id="login-view" class="center" hidden>
-    <form id="login-form" class="card">
+    <form id="login-form" class="card" name="login" action="#login" method="post">
       <h1>Tinlink</h1>
       <p id="server-name" class="muted"></p>
-      <label>User name <input id="login-name" required maxlength="32" autocomplete="username"></label>
-      <label id="display-name-row" hidden>Display name <input id="login-display" maxlength="64"></label>
-      <label>Password <input id="login-password" type="password" required autocomplete="current-password"></label>
+      <label>User name <input id="login-name" name="username" required maxlength="32" autocomplete="username"></label>
+      <label id="display-name-row" hidden>Display name <input id="login-display" name="display-name" maxlength="64" autocomplete="nickname"></label>
+      <label><span id="password-label">Password</span> <input id="login-password" name="password" type="password" required autocomplete="current-password"></label>
+      <label id="confirm-row" hidden>Repeat password <input id="login-confirm" name="confirm-password" type="password" autocomplete="new-password"></label>
       <div class="row">
         <button id="login-submit" type="submit">Log in</button>
         <button id="login-toggle" type="button" class="link">Create an account</button>

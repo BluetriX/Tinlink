@@ -239,13 +239,36 @@ function showLogin(error = "") {
   $("login-password").value = "";
 }
 
-$("login-toggle").addEventListener("click", () => {
-  registering = !registering;
-  $("display-name-row").hidden = !registering;
-  $("login-submit").textContent = registering ? "Create account" : "Log in";
-  $("login-toggle").textContent = registering ? "I already have an account" : "Create an account";
-  $("login-password").autocomplete = registering ? "new-password" : "current-password";
-});
+/**
+ * Switches the form between logging in and signing up. Password managers
+ * (1Password, Bitwarden, browsers) look at autocomplete, name, a second
+ * password field and the form's wording; they scan new fields, so the
+ * password field is replaced rather than changed in place.
+ */
+function setRegistering(on) {
+  registering = on;
+  $("display-name-row").hidden = !on;
+  $("confirm-row").hidden = !on;
+  $("login-confirm").required = on;
+  $("login-confirm").value = "";
+  $("login-submit").textContent = on ? "Create account" : "Log in";
+  $("login-toggle").textContent = on ? "I already have an account" : "Create an account";
+  $("password-label").textContent = on ? "New password" : "Password";
+  $("login-form").name = on ? "signup" : "login";
+  $("login-form").action = on ? "#register" : "#login";
+  const old = $("login-password");
+  const fresh = old.cloneNode();
+  fresh.value = "";
+  fresh.name = on ? "new-password" : "password";
+  fresh.autocomplete = on ? "new-password" : "current-password";
+  fresh.minLength = on ? 8 : 0;
+  old.replaceWith(fresh);
+  if (location.hash !== (on ? "#register" : "")) history.replaceState(null, "", on ? "#register" : location.pathname + location.search);
+}
+
+$("login-toggle").addEventListener("click", () => setRegistering(!registering));
+// A link to …/#register opens the sign-up form directly.
+if (location.hash === "#register") setRegistering(true);
 
 $("login-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -253,6 +276,11 @@ $("login-form").addEventListener("submit", async (ev) => {
   $("login-submit").disabled = true;
   const name = $("login-name").value.trim();
   const password = $("login-password").value;
+  if (registering && password !== $("login-confirm").value) {
+    $("login-error").textContent = "The passwords do not match.";
+    $("login-submit").disabled = false;
+    return;
+  }
   try {
     const body = { name, password };
     if (registering) body.display_name = $("login-display").value.trim() || null;
