@@ -3183,7 +3183,7 @@ function showScreen(participant, track) {
     el("div", { class: "screen-actions" },
       el("button", {
         type: "button", class: "small", textContent: "Pop out", title: "Show in a separate window",
-        onclick: () => popOutScreen(tile, video, name),
+        onclick: () => popOutScreen(tile, track, video, name),
       }),
       el("button", {
         type: "button", class: "small", textContent: "Close", title: "Close (reopen with Watch)",
@@ -3205,7 +3205,7 @@ function showScreen(participant, track) {
  * monitor). The window plays the same stream; the tile shrinks to a note
  * until the window closes, and the window closes when the share ends.
  */
-function popOutScreen(tile, video, name) {
+function popOutScreen(tile, track, video, name) {
   if (tile.popout && !tile.popout.closed) {
     tile.popout.focus();
     return;
@@ -3236,10 +3236,30 @@ function popOutScreen(tile, video, name) {
   big.addEventListener("pause", () => big.play().catch(() => {}));
   doc.body.replaceChildren(big);
   big.play().catch(() => {});
+  // With adaptive streaming LiveKit pauses a video nobody sees; it cannot
+  // watch elements in another window, so report this one as always shown
+  // (like picture-in-picture, which also counts while the tab is hidden).
+  const info = {
+    element: big,
+    visible: true,
+    pictureInPicture: true,
+    visibilityChangedAt: Date.now(),
+    width: () => big.clientWidth,
+    height: () => big.clientHeight,
+    observe() {
+      win.addEventListener("resize", onResize);
+    },
+    stopObserving() {
+      win.removeEventListener("resize", onResize);
+    },
+  };
+  const onResize = () => info.handleResize?.();
+  track.observeElementInfo?.(info);
   tile.popout = win;
   tile.classList.add("popped");
   video.pause();
   const restore = () => {
+    track.stopObservingElementInfo?.(info);
     clearInterval(watch);
     tile.popout = null;
     tile.classList.remove("popped");
