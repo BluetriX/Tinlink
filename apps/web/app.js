@@ -961,12 +961,17 @@ function renderFormatted(nodes) {
         return node;
       }
       case "spoiler": {
-        const node = el("span", { class: "spoiler", title: "Spoiler: click to show or hide" }, ...renderFormatted(n.children));
+        // The text is only put in on click, so selecting or copying a closed
+        // spoiler shows nothing; a placeholder of similar length takes its place.
+        const length = Math.min(Math.max(plainText(n.children).length, 3), 60);
+        const hidden = () => [el("span", { class: "spoiler-cover", textContent: "\u2007".repeat(length), ariaHidden: "true" })];
+        const node = el("span", { class: "spoiler", title: "Spoiler: click to show or hide" }, ...hidden());
         node.addEventListener("click", (ev) => {
           // Links inside a revealed spoiler still work.
           if (ev.target.closest("a") && node.classList.contains("revealed")) return;
           ev.preventDefault();
-          node.classList.toggle("revealed");
+          const open = node.classList.toggle("revealed");
+          node.replaceChildren(...(open ? renderFormatted(n.children) : hidden()));
         });
         return node;
       }

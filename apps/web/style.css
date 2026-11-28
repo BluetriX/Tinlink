@@ -1503,8 +1503,8 @@ button.danger {
   cursor: pointer;
 }
 
-.spoiler * {
-  visibility: hidden;
+.spoiler-cover {
+  user-select: none;
 }
 
 .spoiler.revealed {
@@ -1512,9 +1512,6 @@ button.danger {
   color: inherit;
 }
 
-.spoiler.revealed * {
-  visibility: visible;
-}
 
 /* Replies */
 .reply-quote {
