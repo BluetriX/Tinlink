@@ -827,8 +827,7 @@ function renderAttachment(a) {
   if (a.key) return renderEncryptedAttachment(a);
   if (a.content_type.startsWith("image/")) {
     return el("div", { class: "attachment" },
-      el("a", { href: a.url, target: "_blank", rel: "noopener", title: a.filename },
-        el("img", { src: a.url, alt: a.filename, loading: "lazy" })));
+      el("img", { src: a.url, alt: a.filename, title: a.filename, loading: "lazy", onclick: () => showImage(a.url, a.filename) }));
   }
   return el("div", { class: "attachment" },
     el("a", { href: a.url, download: a.filename, class: "small", textContent: `📎 ${a.filename} (${formatSize(a.size_bytes)})` }));
@@ -858,11 +857,28 @@ function renderEncryptedAttachment(a) {
   });
   const fileLink = () => el("button", { type: "button", class: "small link", onclick: save, textContent: `📎 ${a.filename} (${formatSize(a.size_bytes)})` });
   if (a.content_type.startsWith("image/") && a.size_bytes <= 16 * 1024 * 1024) {
-    const img = el("img", { alt: a.filename, title: `${a.filename} – click to save`, onclick: save });
+    const img = el("img", { alt: a.filename, title: a.filename, onclick: () => img.src && showImage(img.src, a.filename) });
     decryptedUrl(a).then((src) => { img.src = src; }).catch(() => img.replaceWith(fileLink()));
     return el("div", { class: "attachment" }, img);
   }
   return el("div", { class: "attachment" }, fileLink());
+}
+
+/** Shows an image large in an overlay; click or Escape closes it, a button saves it. */
+function showImage(src, filename) {
+  const box = el("dialog", { class: "lightbox" },
+    el("img", { src, alt: filename }),
+    el("div", { class: "lightbox-bar" },
+      el("span", { textContent: filename }),
+      el("button", {
+        type: "button", class: "small", textContent: "Save",
+        onclick: (ev) => { ev.stopPropagation(); el("a", { href: src, download: filename }).click(); },
+      }),
+      el("button", { type: "button", class: "small", textContent: "Close" })));
+  box.addEventListener("click", () => box.close());
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box);
+  box.showModal();
 }
 
 function addMessage(m) {
