@@ -617,3 +617,27 @@ export function wrapSelection(text, start, end, before, after = before) {
     end: start + open.length + selected.length,
   };
 }
+
+/** Largest zoom factor for screen shares. */
+export const MAX_ZOOM = 8;
+
+/**
+ * Keeps a zoomed view { zoom, x, y } (scale, then translate in px) inside an
+ * element of size { width, height }: no gaps at the edges, zoom 1..MAX_ZOOM.
+ */
+export function clampView(view, size) {
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom));
+  const clamp = (v, extent) => Math.min(0, Math.max(extent - extent * zoom, v));
+  return { zoom, x: clamp(view.x, size.width), y: clamp(view.y, size.height) };
+}
+
+/** Zooms a view by `factor` around `point` (px in the element), keeping that point in place. */
+export function zoomAt(view, point, factor, size) {
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * factor));
+  const ratio = zoom / view.zoom;
+  return clampView({
+    zoom,
+    x: point.x - (point.x - view.x) * ratio,
+    y: point.y - (point.y - view.y) * ratio,
+  }, size);
+}

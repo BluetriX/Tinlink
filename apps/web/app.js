@@ -3,7 +3,7 @@
 import {
   COMPRESSORS, Gate, MutedSpeechDetector, SpeakingTracker, TypingTracker, can, cameraGrid, cameraSize, highlightRanges, searchTerms, inputName, isUnread,
   mentionCandidates, mentionQuery, shareBitrate,
-  shareSize, sortMembers, typingText, mentionedNames, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions, highlightCode, wrapSelection,
+  shareSize, sortMembers, typingText, mentionedNames, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions, highlightCode, wrapSelection, zoomAt, clampView,
 } from "./logic.js";
 import { createSettings, hasSettings } from "./admin.js";
 import { avatar, chooseAndUpload, imageUrl, initials } from "./images.js";
@@ -3203,6 +3203,82 @@ function showScreen(participant, track) {
       el("span", { textContent: `${name} is shown in a separate window.` }),
       el("button", { type: "button", class: "small", textContent: "Bring back", onclick: () => tile.popout?.close() })));
   $("stage").append(tile);
+  enableZoom(tile, video);
+}
+
+/**
+ * Zoom and pan for a screen share, so small text on a large screen gets
+ * readable: the mouse wheel zooms around the pointer, dragging moves the
+ * zoomed picture, "1:1" shows one screen pixel per pixel, "Fit" resets.
+ * Works in the main window and in a pop-out window (the container's own
+ * document).
+ */
+function enableZoom(container, video) {
+  const doc = container.ownerDocument;
+  const win = doc.defaultView;
+  let view = { zoom: 1, x: 0, y: 0 };
+  const size = () => ({ width: video.clientWidth, height: video.clientHeight });
+  const button = (text, title, onclick) => {
+    const b = doc.createElement("button");
+    Object.assign(b, { type: "button", className: "small", textContent: text, title });
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      onclick();
+    });
+    return b;
+  };
+  const level = doc.createElement("span");
+  const bar = doc.createElement("div");
+  bar.className = "zoom-bar";
+  bar.append(level, button("1:1", "One screen pixel per pixel", oneToOne), button("Fit", "Show the whole screen", () => apply({ zoom: 1, x: 0, y: 0 })));
+  container.append(bar);
+  video.style.transformOrigin = "0 0";
+
+  function apply(next) {
+    view = clampView(next, size());
+    video.style.transform = view.zoom === 1 ? "" : `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+    video.style.cursor = view.zoom > 1 ? "grab" : "";
+    level.textContent = `${Math.round(view.zoom * 100)}%`;
+    container.classList.toggle("zoomed", view.zoom > 1);
+  }
+
+  /** The zoom at which one video pixel covers one device pixel, around the centre. */
+  function oneToOne() {
+    const { width, height } = size();
+    if (!video.videoWidth || !width) return;
+    const fit = Math.min(width / video.videoWidth, height / video.videoHeight);
+    const zoom = 1 / (fit * (win.devicePixelRatio || 1));
+    apply(zoomAt({ zoom: 1, x: 0, y: 0 }, { x: width / 2, y: height / 2 }, zoom, size()));
+  }
+
+  video.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const rect = video.getBoundingClientRect();
+    // getBoundingClientRect includes the transform; the point in the unzoomed element is wanted.
+    const point = { x: ev.clientX - rect.left + view.x, y: ev.clientY - rect.top + view.y };
+    apply(zoomAt(view, point, Math.exp(-ev.deltaY * 0.0015), size()));
+  }, { passive: false });
+
+  let drag = null;
+  video.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || view.zoom === 1) return;
+    ev.preventDefault();
+    video.setPointerCapture(ev.pointerId);
+    drag = { x: ev.clientX - view.x, y: ev.clientY - view.y };
+    video.style.cursor = "grabbing";
+  });
+  video.addEventListener("pointermove", (ev) => {
+    if (drag) apply({ ...view, x: ev.clientX - drag.x, y: ev.clientY - drag.y });
+  });
+  const end = () => {
+    if (!drag) return;
+    drag = null;
+    video.style.cursor = view.zoom > 1 ? "grab" : "";
+  };
+  video.addEventListener("pointerup", end);
+  video.addEventListener("pointercancel", end);
+  new win.ResizeObserver(() => apply(view)).observe(video);
+  apply(view);
 }
 
 /**
@@ -3226,6 +3302,13 @@ function popOutScreen(tile, track, video, name) {
   const doc = win.document;
   doc.title = `${name} - Tinlink`;
   Object.assign(doc.body.style, { margin: "0", background: "#000", overflow: "hidden" });
+  // The window gets no stylesheet; the few styles it needs are set here.
+  const css = doc.createElement("style");
+  css.textContent = ".zoom-bar{position:fixed;right:8px;top:8px;display:flex;gap:4px;align-items:center;"
+    + "padding:2px 6px;border-radius:4px;background:rgb(0 0 0 / 60%);color:#fff;font:12px system-ui,sans-serif;"
+    + "opacity:0;transition:opacity .2s}body:hover .zoom-bar{opacity:1}"
+    + ".zoom-bar button{font:inherit;padding:1px 6px;cursor:pointer}";
+  doc.head.append(css);
   const big = doc.createElement("video");
   Object.assign(big.style, { width: "100vw", height: "100vh", objectFit: "contain", display: "block" });
   big.muted = true;
@@ -3241,6 +3324,7 @@ function popOutScreen(tile, track, video, name) {
   big.addEventListener("pause", () => big.play().catch(() => {}));
   doc.body.replaceChildren(big);
   big.play().catch(() => {});
+  enableZoom(doc.body, big);
   // With adaptive streaming LiveKit pauses a video nobody sees; it cannot
   // watch elements in another window, so report this one as always shown
   // (like picture-in-picture, which also counts while the tab is hidden).

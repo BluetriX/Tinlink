@@ -296,3 +296,17 @@ test("spoiler blocks", async () => {
   assert.deepEqual(wrapSelection("x\ny", 0, 3, "||\n", "\n||"), { text: "||\nx\ny\n||", start: 3, end: 6 });
   assert.deepEqual(wrapSelection("ab cd", 3, 4, "||\n", "\n||"), { text: "ab \n||\nc\n||\nd", start: 7, end: 8 });
 });
+
+test("zooming into screen shares", async () => {
+  const { zoomAt, clampView, MAX_ZOOM } = await import("../logic.js");
+  const size = { width: 800, height: 400 };
+  const fit = { zoom: 1, x: 0, y: 0 };
+  // The point under the cursor stays where it is.
+  const v = zoomAt(fit, { x: 200, y: 100 }, 2, size);
+  assert.deepEqual(v, { zoom: 2, x: -200, y: -100 });
+  assert.equal((200 - v.x) / v.zoom, 200);
+  // Never smaller than the element, never beyond the edges, never above the maximum.
+  assert.deepEqual(zoomAt(v, { x: 0, y: 0 }, 0.1, size), fit);
+  assert.deepEqual(clampView({ zoom: 2, x: 50, y: -900 }, size), { zoom: 2, x: 0, y: -400 });
+  assert.equal(zoomAt(fit, { x: 0, y: 0 }, 100, size).zoom, MAX_ZOOM);
+});

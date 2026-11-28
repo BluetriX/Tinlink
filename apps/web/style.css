@@ -817,6 +817,7 @@ dialog h2 {
 
 .screen.popped video,
 .screen.popped .label,
+.screen.popped .zoom-bar,
 .screen.popped .screen-actions {
   display: none;
 }
@@ -1761,4 +1762,26 @@ body.resizing {
 
 #jump-latest[hidden] {
   display: none;
+}
+
+/* Zoom controls on screen shares */
+.zoom-bar {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.screen:hover .zoom-bar,
+.screen.zoomed .zoom-bar {
+  opacity: 1;
 }
