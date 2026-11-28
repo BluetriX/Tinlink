@@ -1194,6 +1194,7 @@ $("composer").addEventListener("submit", async (ev) => {
     renderPending();
     cancelReply();
     $("message-input").value = "";
+    autosizeInput();
     typingSentAt = 0;
     setStatus("");
     addMessage(message);
@@ -1248,11 +1249,20 @@ function pickMention(i) {
   input.value = `${input.value.slice(0, start)}@${m.name} ${input.value.slice(end)}`;
   const caret = start + m.name.length + 2;
   input.setSelectionRange(caret, caret);
+  autosizeInput();
   hideAutocomplete();
   input.focus();
 }
 
+/** Grows the message box with its text, up to the CSS max-height. */
+function autosizeInput() {
+  const input = $("message-input");
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+}
+
 $("message-input").addEventListener("input", () => {
+  autosizeInput();
   updateAutocomplete();
   sendTyping();
 });
@@ -1275,7 +1285,8 @@ $("message-input").addEventListener("keydown", (ev) => {
       return;
     }
   }
-  if (ev.key === "Enter" && !ev.shiftKey) {
+  // Enter starts a new line; Ctrl+Enter (Cmd+Enter on a Mac) sends.
+  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
     ev.preventDefault();
     $("composer").requestSubmit();
   } else if (ev.key === "Escape" && state.replyTo) {
