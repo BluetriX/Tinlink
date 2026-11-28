@@ -703,6 +703,8 @@ function openChannel(ch) {
   renderPending();
   cancelReply();
   hideAutocomplete();
+  // Nothing to remember until the new channel is shown where it was left.
+  restoringPosition = Boolean(ch);
   $("messages").replaceChildren();
   if (!ch) {
     $("channel-name").textContent = state.view === "dms" ? "No conversation" : state.group ? "No channel" : "Select a channel";
@@ -743,14 +745,90 @@ async function loadMessages(before) {
   } else {
     state.messages = page;
     box.replaceChildren(...page.map(renderMessage));
-    box.scrollTop = box.scrollHeight;
+    await restoreSavedPosition(ch);
     markRead();
   }
 }
 
+// Where the reader is in the open channel: at the newest message, or at a
+// message with its distance from the top of the list. It is kept while
+// images load and messages change size, and remembered per channel so a
+// reload returns to the same spot.
+const scrollAnchor = { bottom: true, id: null, offset: 0 };
+const SCROLL_KEY = "tinlink.scroll";
+const MAX_SAVED_POSITIONS = 100;
+let restoringPosition = false;
+
+function readAnchor() {
+  const box = $("messages");
+  scrollAnchor.bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const top = box.getBoundingClientRect().top;
+  const node = [...box.children].find((n) => n.getBoundingClientRect().bottom > top + 1);
+  scrollAnchor.id = node?.dataset.id || null;
+  scrollAnchor.offset = node ? Math.round(node.getBoundingClientRect().top - top) : 0;
+}
+
+function applyAnchor() {
+  const box = $("messages");
+  if (scrollAnchor.bottom) {
+    box.scrollTop = box.scrollHeight;
+    return;
+  }
+  const node = scrollAnchor.id && box.querySelector(`[data-id="${scrollAnchor.id}"]`);
+  if (node) box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - scrollAnchor.offset;
+}
+
+let savePositionTimer = 0;
+function savePosition() {
+  const ch = state.channel;
+  if (!ch || restoringPosition) return;
+  const position = scrollAnchor.bottom ? { bottom: true } : { id: scrollAnchor.id, offset: scrollAnchor.offset };
+  clearTimeout(savePositionTimer);
+  savePositionTimer = setTimeout(() => {
+    const all = store.get(SCROLL_KEY) || {};
+    delete all[ch.id];
+    all[ch.id] = position;
+    // Keep the most recently used channels only (insertion order).
+    const keys = Object.keys(all);
+    for (const key of keys.slice(0, Math.max(0, keys.length - MAX_SAVED_POSITIONS))) delete all[key];
+    store.set(SCROLL_KEY, all);
+  }, 300);
+}
+
+/** Scrolls a freshly opened channel to where the reader left it, else to the newest message. */
+async function restoreSavedPosition(ch) {
+  const saved = (store.get(SCROLL_KEY) || {})[ch.id];
+  Object.assign(scrollAnchor, { bottom: true, id: null, offset: 0 });
+  if (saved?.id && typeof saved.id === "string") {
+    try {
+      // Page back until the message is loaded (ids sort by time).
+      for (let i = 0; i < 10 && state.channel === ch && !state.messages.some((m) => m.id === saved.id); i++) {
+        if (state.noOlder || !state.messages.length || state.messages[0].id < saved.id) break;
+        await loadMessages(state.messages[0].id);
+      }
+    } finally {
+      if (state.channel === ch) restoringPosition = false;
+    }
+    if (state.channel !== ch) return;
+    if (state.messages.some((m) => m.id === saved.id)) {
+      Object.assign(scrollAnchor, { bottom: false, id: saved.id, offset: Number(saved.offset) || 0 });
+    }
+  }
+  restoringPosition = false;
+  applyAnchor();
+}
+
+// Images and videos change the height once loaded; keep the reader's place.
+$("messages").addEventListener("load", applyAnchor, true);
+new ResizeObserver(applyAnchor).observe($("messages"));
+
 $("messages").addEventListener("scroll", async () => {
   const box = $("messages");
-  if (box.scrollTop > 40 || state.loadingOlder || state.noOlder || !state.messages.length) return;
+  if (!restoringPosition) {
+    readAnchor();
+    savePosition();
+  }
+  if (box.scrollTop > 40 || state.loadingOlder || state.noOlder || !state.messages.length || restoringPosition) return;
   state.loadingOlder = true;
   await loadMessages(state.messages[0].id);
   state.loadingOlder = false;
@@ -1078,6 +1156,7 @@ function replaceMessage(m) {
   if (i < 0) return;
   state.messages[i] = m;
   $("messages").querySelector(`[data-id="${m.id}"]`)?.replaceWith(renderMessage(m));
+  applyAnchor();
 }
 
 function removeMessage(id) {
