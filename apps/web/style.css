@@ -556,6 +556,7 @@ button.toggle.on {
 
 #message-input {
   width: 100%;
+  min-height: 4.5em;
   resize: none;
   max-height: 40vh;
   overflow-y: auto;
@@ -1478,7 +1479,6 @@ button.danger {
 .spoiler.revealed {
   background: color-mix(in srgb, var(--fg) 12%, transparent);
   color: inherit;
-  cursor: auto;
 }
 
 .spoiler.revealed * {
@@ -1632,8 +1632,17 @@ button.danger {
 }
 
 .spoiler-block .spoiler-label {
+  display: block;
+  padding: 0;
+  border: none;
+  background: none;
   color: var(--muted);
   font-size: 12px;
+  cursor: pointer;
+}
+
+.spoiler-block .spoiler-label:hover {
+  color: var(--fg);
 }
 
 .spoiler-block.revealed {
@@ -1642,7 +1651,7 @@ button.danger {
 }
 
 .spoiler-block.revealed .spoiler-label {
-  display: none;
+  margin-bottom: 4px;
 }
 
 .spoiler-block.revealed .spoiler-content {

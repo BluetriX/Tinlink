@@ -815,15 +815,29 @@ function renderFormatted(nodes) {
       case "strike":
         return el("s", {}, ...renderFormatted(n.children));
       case "spoilerblock": {
-        const node = el("div", { class: "spoiler-block", title: "Spoiler: click to show" },
-          el("div", { class: "spoiler-label", textContent: "Spoiler – click to show" }),
+        // The label toggles; a click anywhere on a closed block opens it.
+        const label = el("button", { type: "button", class: "spoiler-label", textContent: "Spoiler – click to show" });
+        const node = el("div", { class: "spoiler-block" }, label,
           el("div", { class: "spoiler-content" }, ...renderFormatted(n.children)));
-        node.addEventListener("click", () => node.classList.add("revealed"), { once: true });
+        const toggle = (open) => {
+          node.classList.toggle("revealed", open);
+          label.textContent = open ? "Spoiler – click to hide" : "Spoiler – click to show";
+        };
+        label.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          toggle(!node.classList.contains("revealed"));
+        });
+        node.addEventListener("click", () => { if (!node.classList.contains("revealed")) toggle(true); });
         return node;
       }
       case "spoiler": {
-        const node = el("span", { class: "spoiler", title: "Spoiler: click to show" }, ...renderFormatted(n.children));
-        node.addEventListener("click", () => node.classList.add("revealed"), { once: true });
+        const node = el("span", { class: "spoiler", title: "Spoiler: click to show or hide" }, ...renderFormatted(n.children));
+        node.addEventListener("click", (ev) => {
+          // Links inside a revealed spoiler still work.
+          if (ev.target.closest("a") && node.classList.contains("revealed")) return;
+          ev.preventDefault();
+          node.classList.toggle("revealed");
+        });
         return node;
       }
       default:
