@@ -363,3 +363,109 @@ function isLinkable(href) {
     return false;
   }
 }
+
+/** Inline styles: `**bold**`, `~~strike~~`, `||spoiler||`, `*italic*` and `_italic_`. */
+const INLINE_STYLES = [
+  ["bold", 2, /\*\*(?=\S)([\s\S]*?\S)\*\*/g],
+  ["strike", 2, /~~(?=\S)([\s\S]*?\S)~~/g],
+  ["spoiler", 2, /\|\|(?=\S)([\s\S]*?\S)\|\|/g],
+  ["italic", 1, /\*(?=[^\s*])([\s\S]*?[^\s*])\*/g],
+  ["italic", 1, /(?<![\p{L}\p{N}_])_(?=[^\s_])([\s\S]*?[^\s_])_(?![\p{L}\p{N}_])/gu],
+];
+const MAX_STYLE_DEPTH = 4;
+
+/**
+ * Parses the small Markdown subset of chat messages into a tree of nodes:
+ * { type: "text" | "link" | "code" | "codeblock", text, href?, lang? } and
+ * { type: "bold" | "italic" | "strike" | "spoiler", children }. Code is
+ * literal; links inside a URL never turn into styles.
+ */
+export function formatMessage(text) {
+  const nodes = [];
+  let last = 0;
+  for (const m of text.matchAll(/```(?:([\w+#.-]{1,20})\n)?([\s\S]*?)```/g)) {
+    // The line breaks around a block belong to the block.
+    nodes.push(...inlineCode(text.slice(last, m.index).replace(/\n$/, "")));
+    nodes.push({ type: "codeblock", lang: m[1] || "", text: m[2].replace(/^\n/, "").replace(/\n$/, "") });
+    last = m.index + m[0].length;
+    if (text[last] === "\n") last++;
+  }
+  nodes.push(...inlineCode(text.slice(last)));
+  return nodes;
+}
+
+function inlineCode(text) {
+  const nodes = [];
+  let last = 0;
+  for (const m of text.matchAll(/`([^`\n]+)`/g)) {
+    nodes.push(...styled(text.slice(last, m.index), 0));
+    nodes.push({ type: "code", text: m[1] });
+    last = m.index + m[0].length;
+  }
+  nodes.push(...styled(text.slice(last), 0));
+  return nodes;
+}
+
+function styled(text, depth) {
+  if (!text) return [];
+  if (depth >= MAX_STYLE_DEPTH) return linkNodes(text);
+  const urls = [];
+  let pos = 0;
+  for (const part of linkSegments(text)) {
+    if (part.href) urls.push([pos, pos + part.text.length]);
+    pos += part.text.length;
+  }
+  const inUrl = (start, end) => urls.some(([a, b]) => start < b && a < end);
+  let best = null;
+  for (const [type, len, pattern] of INLINE_STYLES) {
+    for (const m of text.matchAll(pattern)) {
+      if (best && m.index >= best.index) break;
+      const close = m.index + m[0].length - len;
+      if (inUrl(m.index, m.index + len) || inUrl(close, close + len)) continue;
+      best = { type, len, index: m.index, match: m };
+      break;
+    }
+  }
+  if (!best) return linkNodes(text);
+  const end = best.index + best.match[0].length;
+  return [
+    ...linkNodes(text.slice(0, best.index)),
+    { type: best.type, children: styled(best.match[1], depth + 1) },
+    ...styled(text.slice(end), depth),
+  ];
+}
+
+function linkNodes(text) {
+  if (!text) return [];
+  return linkSegments(text).map((p) => (p.href ? { type: "link", text: p.text, href: p.href } : { type: "text", text: p.text }));
+}
+
+/** The text of a message without its formatting marks, e.g. for a reply quote; spoilers stay hidden. */
+export function plainText(nodes) {
+  return nodes.map((n) => (n.type === "spoiler" ? "▒▒▒" : n.children ? plainText(n.children) : n.text)).join("");
+}
+
+/** Emojis offered for quick reactions. */
+export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🎉", "🔥", "👀", "✅", "👎", "🙏", "💯"];
+
+/** A reaction's emoji: a short string without letters, digits or spaces. */
+export function validEmoji(emoji) {
+  return typeof emoji === "string" && emoji.length > 0 && emoji.length <= 16
+    && !/[\p{L}\p{N}\s<>]/u.test(emoji.replace(/[\u{1F1E6}-\u{1F1FF}]/gu, ""));
+}
+
+/**
+ * Groups decrypted reactions by emoji, in the order each emoji first
+ * appeared: [{ emoji, users: [user_id], mine: reaction_id | null }].
+ */
+export function groupReactions(reactions, myId) {
+  const groups = new Map();
+  for (const r of reactions) {
+    if (!r.emoji) continue;
+    let g = groups.get(r.emoji);
+    if (!g) groups.set(r.emoji, (g = { emoji: r.emoji, users: [], mine: null }));
+    if (!g.users.includes(r.user_id)) g.users.push(r.user_id);
+    if (r.user_id === myId && !g.mine) g.mine = r.id;
+  }
+  return [...groups.values()];
+}

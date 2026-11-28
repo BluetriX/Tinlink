@@ -118,6 +118,14 @@ pub fn router() -> Router<AppState> {
             "/channels/{channel_id}/messages/{message_id}",
             patch(messages::edit).delete(messages::delete),
         )
+        .route(
+            "/channels/{channel_id}/messages/{message_id}/reactions",
+            post(messages::react),
+        )
+        .route(
+            "/channels/{channel_id}/messages/{message_id}/reactions/{reaction_id}",
+            delete(messages::unreact),
+        )
         .route("/channels/{channel_id}/read", put(messages::read))
         .route(
             "/channels/{channel_id}/attachments",

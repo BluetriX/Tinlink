@@ -49,6 +49,10 @@ pub enum EventKind {
     /// New wrapped channel keys were stored (`data.epoch`); clients fetch
     /// the ones for their device.
     ChannelKeysAdded,
+    /// A reaction was added to a message; `data` is the reaction.
+    ReactionAdded,
+    /// A reaction was removed (`data.id`, `data.message_id`).
+    ReactionRemoved,
 }
 
 #[derive(Debug, Clone, Serialize)]

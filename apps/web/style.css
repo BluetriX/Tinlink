@@ -1405,3 +1405,165 @@ button.danger {
   font-size: 13px;
   cursor: default;
 }
+
+/* Formatting */
+.message .text code,
+.message .text pre {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.9em;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.message .text code {
+  padding: 0 4px;
+}
+
+.message .text pre.codeblock {
+  margin: 4px 0;
+  padding: 6px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.message .text pre.codeblock code {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: inherit;
+}
+
+.spoiler {
+  background: var(--fg);
+  color: transparent;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.spoiler * {
+  visibility: hidden;
+}
+
+.spoiler.revealed {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+  color: inherit;
+  cursor: auto;
+}
+
+.spoiler.revealed * {
+  visibility: visible;
+}
+
+/* Replies */
+.reply-quote {
+  display: flex;
+  gap: 6px;
+  max-width: 100%;
+  margin: 2px 0;
+  padding: 0 0 0 8px;
+  border: none;
+  border-left: 3px solid var(--border);
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.reply-quote span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reply-quote:hover {
+  color: var(--fg);
+  border-left-color: var(--accent);
+}
+
+#reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 16px 0;
+  padding: 4px 8px;
+  border-left: 3px solid var(--accent);
+  background: var(--panel-2);
+  font-size: 12px;
+}
+
+#reply-bar[hidden] {
+  display: none;
+}
+
+#reply-bar .quote {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+/* Reactions */
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.reaction .emoji {
+  font-size: 15px;
+}
+
+.reaction.mine {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, var(--panel-2));
+}
+
+.reaction-picker {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: repeat(6, 36px);
+  gap: 2px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+
+.reaction-picker button {
+  padding: 2px;
+  border: none;
+  background: none;
+  font-size: 20px;
+  border-radius: 6px;
+}
+
+.reaction-picker button:hover {
+  background: var(--panel-2);
+}
+
+.reaction-picker .other {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.reaction-picker .other.invalid {
+  border-color: #d33;
+}

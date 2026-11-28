@@ -142,6 +142,19 @@ author and carries a valid certificate. Edits are new envelopes; older
 messages without `encrypted` stay plain text. Mentions are sent as
 `mentions: [user_id]` next to the envelope.
 
+A reply adds the message it answers, with a short quote so readers need
+not load it: `"reply": {"id": message_id, "author_id": user_id, "text": "first 200 characters"}`.
+The sender also lists that author in `mentions`.
+
+### Reactions
+
+A reaction is an envelope like a message, sealed by the reacting device,
+with the plaintext `{"reaction": "👍", "message": message_id}`. The server
+stores it under the message (`POST /api/channels/{id}/messages/{id}/reactions`)
+and sees only who reacted, not with what. Readers drop a reaction whose
+`message` is not the message it is stored under, so the server cannot move
+reactions between messages.
+
 ### Attachments
 
 Each file gets its own random 32-byte key. The server receives only

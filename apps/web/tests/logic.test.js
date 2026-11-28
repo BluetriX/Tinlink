@@ -207,3 +207,38 @@ test("links in message text", async () => {
   assert.deepEqual(links("a http://a.de b https://b.de/x!"), [["http://a.de", "http://a.de"], ["https://b.de/x", "https://b.de/x"]]);
   assert.deepEqual(links("awww.foo.de"), []);
 });
+
+test("message formatting", async () => {
+  const { formatMessage, plainText } = await import("../logic.js");
+  const f = (text) => JSON.stringify(formatMessage(text));
+  assert.equal(f("plain"), JSON.stringify([{ type: "text", text: "plain" }]));
+  assert.deepEqual(formatMessage("a **b** c"), [
+    { type: "text", text: "a " }, { type: "bold", children: [{ type: "text", text: "b" }] }, { type: "text", text: " c" }]);
+  assert.deepEqual(formatMessage("*it* _it_ ~~s~~ ||sp oiler||").map((n) => n.type),
+    ["italic", "text", "italic", "text", "strike", "text", "spoiler"]);
+  assert.deepEqual(formatMessage("**bold *both* end**")[0].children[1].type, "italic");
+  // Code is literal.
+  assert.deepEqual(formatMessage("use `**x**` now"), [
+    { type: "text", text: "use " }, { type: "code", text: "**x**" }, { type: "text", text: " now" }]);
+  assert.deepEqual(formatMessage("look:\n```js\nlet a = *b*;\n```\ndone"), [
+    { type: "text", text: "look:" }, { type: "codeblock", lang: "js", text: "let a = *b*;" }, { type: "text", text: "done" }]);
+  // Underscores and stars inside words and URLs stay.
+  assert.equal(plainText(formatMessage("snake_case_name 2 * 3 * 4")), "snake_case_name 2 * 3 * 4");
+  assert.deepEqual(formatMessage("see https://x.de/a_b_c and *x*").map((n) => n.type), ["text", "link", "text", "italic"]);
+  assert.deepEqual(formatMessage("**https://x.de**")[0].children, [{ type: "link", text: "https://x.de", href: "https://x.de" }]);
+  // Lonely marks stay text.
+  assert.equal(plainText(formatMessage("a * b ** c || d ~~")), "a * b ** c || d ~~");
+  assert.equal(plainText(formatMessage("the end: ||he dies||")), "the end: ▒▒▒");
+});
+
+test("reactions", async () => {
+  const { groupReactions, validEmoji } = await import("../logic.js");
+  assert.ok(validEmoji("👍") && validEmoji("❤️") && validEmoji("🇩🇪") && validEmoji("👨‍👩‍👧"));
+  assert.ok(!validEmoji("abc") && !validEmoji("") && !validEmoji("<b>") && !validEmoji(5));
+  const groups = groupReactions([
+    { id: "1", user_id: "a", emoji: "👍" }, { id: "2", user_id: "me", emoji: "😂" },
+    { id: "3", user_id: "me", emoji: "👍" }, { id: "4", user_id: "b" },
+  ], "me");
+  assert.deepEqual(groups, [
+    { emoji: "👍", users: ["a", "me"], mine: "3" }, { emoji: "😂", users: ["me"], mine: "2" }]);
+});

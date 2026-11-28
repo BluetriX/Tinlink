@@ -23,6 +23,10 @@ const MAX_MENTIONS: usize = 50;
 const DEFAULT_PAGE: i64 = 50;
 const MAX_PAGE: i64 = 100;
 const MAX_ATTACHMENTS: usize = 10;
+/// Envelope of a reaction: an emoji and the message id, sealed.
+const MAX_REACTION_LEN: usize = 2_000;
+/// Reactions one user can leave on one message.
+const MAX_REACTIONS_PER_USER: i64 = 20;
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct MessageInfo {
@@ -42,6 +46,18 @@ pub struct MessageInfo {
     /// Users mentioned with `@name`.
     #[sqlx(skip)]
     pub mentions: Vec<Uuid>,
+    /// Emoji reactions, oldest first.
+    #[sqlx(skip)]
+    pub reactions: Vec<ReactionInfo>,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct ReactionInfo {
+    pub id: Uuid,
+    pub message_id: Uuid,
+    pub user_id: Uuid,
+    /// End-to-end encrypted envelope with the emoji (docs/e2ee.md).
+    pub content: String,
 }
 
 /// Fills in the attachments and mentions of the given messages.
@@ -61,6 +77,18 @@ async fn attach(state: &AppState, messages: &mut [MessageInfo]) -> AppResult<()>
     for (message_id, user_id) in mentions {
         if let Some(m) = messages.iter_mut().find(|m| m.id == message_id) {
             m.mentions.push(user_id);
+        }
+    }
+    let reactions: Vec<ReactionInfo> = sqlx::query_as(
+        "SELECT id, message_id, user_id, content FROM message_reactions
+         WHERE message_id = ANY($1) ORDER BY id",
+    )
+    .bind(&ids)
+    .fetch_all(&state.db)
+    .await?;
+    for r in reactions {
+        if let Some(m) = messages.iter_mut().find(|m| m.id == r.message_id) {
+            m.reactions.push(r);
         }
     }
     Ok(())
@@ -431,6 +459,104 @@ pub async fn delete(
         access.group_id,
         channel_id,
         serde_json::json!({ "id": message_id }),
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PostReaction {
+    /// End-to-end encrypted envelope with the emoji.
+    pub content: String,
+}
+
+/// Adds a reaction to a message. Anyone who may write in the channel may react.
+pub async fn react(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((channel_id, message_id)): Path<(Uuid, Uuid)>,
+    Json(req): Json<PostReaction>,
+) -> AppResult<(StatusCode, Json<ReactionInfo>)> {
+    use base64::Engine;
+    let access = chat_access(&state.db, channel_id, user.id).await?;
+    if !access.perms.contains(Permissions::SEND_MESSAGES) {
+        return Err(AppError::Forbidden);
+    }
+    let valid = !req.content.is_empty()
+        && req.content.len() <= MAX_REACTION_LEN
+        && base64::engine::general_purpose::STANDARD
+            .decode(&req.content)
+            .is_ok();
+    if !valid {
+        return Err(AppError::bad_request("invalid encrypted reaction"));
+    }
+    let mut tx = state.db.begin().await?;
+    // Locks the message, so concurrent reactions count correctly.
+    let exists: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM messages WHERE id = $1 AND channel_id = $2 FOR UPDATE")
+            .bind(message_id)
+            .bind(channel_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    exists.ok_or(AppError::NotFound)?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM message_reactions WHERE message_id = $1 AND user_id = $2",
+    )
+    .bind(message_id)
+    .bind(user.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if count >= MAX_REACTIONS_PER_USER {
+        return Err(AppError::bad_request(format!(
+            "at most {MAX_REACTIONS_PER_USER} reactions per message"
+        )));
+    }
+    let reaction: ReactionInfo = sqlx::query_as(
+        "INSERT INTO message_reactions (id, message_id, user_id, content)
+         VALUES ($1, $2, $3, $4) RETURNING id, message_id, user_id, content",
+    )
+    .bind(Uuid::now_v7())
+    .bind(message_id)
+    .bind(user.id)
+    .bind(&req.content)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    state.events.chat(
+        EventKind::ReactionAdded,
+        access.group_id,
+        channel_id,
+        &reaction,
+    );
+    Ok((StatusCode::CREATED, Json(reaction)))
+}
+
+/// Removes one of the caller's own reactions.
+pub async fn unreact(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((channel_id, message_id, reaction_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> AppResult<StatusCode> {
+    let access = chat_access(&state.db, channel_id, user.id).await?;
+    let deleted = sqlx::query(
+        "DELETE FROM message_reactions r USING messages m
+         WHERE r.id = $1 AND r.message_id = $2 AND r.user_id = $3
+           AND m.id = r.message_id AND m.channel_id = $4",
+    )
+    .bind(reaction_id)
+    .bind(message_id)
+    .bind(user.id)
+    .bind(channel_id)
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+    if deleted == 0 {
+        return Err(AppError::NotFound);
+    }
+    state.events.chat(
+        EventKind::ReactionRemoved,
+        access.group_id,
+        channel_id,
+        serde_json::json!({ "id": reaction_id, "message_id": message_id }),
     );
     Ok(StatusCode::NO_CONTENT)
 }

@@ -3,7 +3,7 @@
 import {
   COMPRESSORS, Gate, MutedSpeechDetector, SpeakingTracker, TypingTracker, can, cameraGrid, cameraSize, highlightRanges, searchTerms, inputName, isUnread,
   mentionCandidates, mentionQuery, shareBitrate,
-  shareSize, sortMembers, typingText, mentionedNames, linkSegments,
+  shareSize, sortMembers, typingText, mentionedNames, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions,
 } from "./logic.js";
 import { createSettings, hasSettings } from "./admin.js";
 import { avatar, chooseAndUpload, imageUrl, initials } from "./images.js";
@@ -92,6 +92,8 @@ const state = {
   loadingOlder: false,
   noOlder: false,
   pendingFiles: [],
+  /** The message the composer answers, if any. */
+  replyTo: null,
   view: "group", // "group" or "dms"
   dms: [], // direct message channels from GET /dms
   typing: new TypingTracker(),
@@ -699,6 +701,7 @@ function openChannel(ch) {
   state.noOlder = false;
   state.pendingFiles = [];
   renderPending();
+  cancelReply();
   hideAutocomplete();
   $("messages").replaceChildren();
   if (!ch) {
@@ -772,9 +775,12 @@ function mentionsMe(m) {
 function renderMessage(m) {
   const mine = m.author_id === state.session?.user.id;
   const canDelete = mine || can(state.channel?.permissions, "MANAGE_MESSAGES");
-  const actions = (mine || canDelete) ? el("span", { class: "actions" },
+  const canWrite = can(state.channel?.permissions, "SEND_MESSAGES") && !m.locked;
+  const actions = el("span", { class: "actions" },
+    canWrite ? el("button", { type: "button", textContent: "React", onclick: (ev) => showReactionPicker(m, ev.currentTarget) }) : null,
+    canWrite ? el("button", { type: "button", textContent: "Reply", onclick: () => startReply(m) }) : null,
     mine ? el("button", { type: "button", textContent: "Edit", onclick: () => editMessage(m) }) : null,
-    canDelete ? el("button", { type: "button", textContent: "Delete", onclick: () => deleteMessage(m) }) : null) : null;
+    canDelete ? el("button", { type: "button", textContent: "Delete", onclick: () => deleteMessage(m) }) : null);
   const author = userInfo(m.author_id) || { name: m.author_name || "?" };
   return el("div", { class: `message${mentionsMe(m) ? " mention" : ""}`, dataset: { id: m.id } },
     avatar(author, "medium"),
@@ -783,16 +789,170 @@ function renderMessage(m) {
         el("strong", { textContent: author.display_name || m.author_name || "deleted user" }),
         el("span", { textContent: formatTime(m.created_at) + (m.edited_at ? " (edited)" : "") }),
         actions),
+      m.reply ? renderReplyQuote(m.reply) : null,
       m.locked ? el("div", { class: "text muted", textContent: "Encrypted message; its key has not reached this browser yet." })
-        : m.content ? el("div", { class: "text" }, ...renderText(m.content)) : null,
-      ...(m.attachments || []).map(renderAttachment)));
+        : m.content ? el("div", { class: "text" }, ...renderFormatted(formatMessage(m.content))) : null,
+      ...(m.attachments || []).map(renderAttachment),
+      renderReactions(m)));
 }
 
-/** Message text with http(s) links made clickable; links open in a new tab. */
-function renderText(text) {
-  return linkSegments(text).map((part) => part.href
-    ? el("a", { href: part.href, textContent: part.text, target: "_blank", rel: "noopener noreferrer nofollow" })
-    : document.createTextNode(part.text));
+/** DOM nodes for formatted message text; links open in a new tab. */
+function renderFormatted(nodes) {
+  return nodes.map((n) => {
+    switch (n.type) {
+      case "link":
+        return el("a", { href: n.href, textContent: n.text, target: "_blank", rel: "noopener noreferrer nofollow" });
+      case "code":
+        return el("code", { textContent: n.text });
+      case "codeblock":
+        return el("pre", { class: "codeblock" }, el("code", { textContent: n.text }));
+      case "bold":
+        return el("strong", {}, ...renderFormatted(n.children));
+      case "italic":
+        return el("em", {}, ...renderFormatted(n.children));
+      case "strike":
+        return el("s", {}, ...renderFormatted(n.children));
+      case "spoiler": {
+        const node = el("span", { class: "spoiler", title: "Spoiler: click to show" }, ...renderFormatted(n.children));
+        node.addEventListener("click", () => node.classList.add("revealed"), { once: true });
+        return node;
+      }
+      default:
+        return document.createTextNode(n.text);
+    }
+  });
+}
+
+/** The quoted message above a reply; a click jumps to it. */
+function renderReplyQuote(reply) {
+  const author = userInfo(reply.author_id);
+  return el("button", { type: "button", class: "reply-quote", title: "Jump to the message", onclick: () => jumpTo(reply.id) },
+    el("strong", { textContent: author?.display_name || author?.name || "someone" }),
+    el("span", { textContent: reply.text || "(attachment)" }));
+}
+
+function renderReactions(m) {
+  const groups = groupReactions(m.reactions || [], state.session?.user.id);
+  if (!groups.length) return null;
+  const canWrite = can(state.channel?.permissions, "SEND_MESSAGES");
+  return el("div", { class: "reactions" }, ...groups.map((g) => el("button", {
+    type: "button",
+    class: `reaction${g.mine ? " mine" : ""}`,
+    title: g.users.map((id) => userInfo(id)?.display_name || userInfo(id)?.name || "someone").join(", "),
+    disabled: !canWrite,
+    onclick: () => toggleReaction(m, g.emoji),
+  }, el("span", { class: "emoji", textContent: g.emoji }), el("span", { textContent: String(g.users.length) }))));
+}
+
+/** Adds the emoji as the user's reaction, or takes it back if it is there. */
+async function toggleReaction(m, emoji) {
+  const mine = groupReactions(m.reactions || [], state.session?.user.id).find((g) => g.emoji === emoji)?.mine;
+  const base = `/channels/${m.channel_id}/messages/${m.id}/reactions`;
+  if (mine) {
+    if (await run(() => api("DELETE", `${base}/${mine}`)) !== undefined) {
+      onReactionRemoved({ id: mine, message_id: m.id });
+    }
+    return;
+  }
+  const reaction = await run(async () => {
+    requireApproval();
+    const { content } = await state.keyring.encrypt(m.channel_id, { reaction: emoji, message: m.id });
+    return api("POST", base, { content });
+  });
+  if (reaction) {
+    reaction.emoji = emoji;
+    onReactionAdded(reaction);
+  }
+}
+
+async function onReactionAdded(r) {
+  const m = state.messages.find((x) => x.id === r.message_id);
+  if (!m) return;
+  m.reactions ??= [];
+  if (m.reactions.some((x) => x.id === r.id)) return;
+  await openReaction(m, r);
+  if (m.reactions.some((x) => x.id === r.id)) return;
+  m.reactions.push(r);
+  replaceMessage(m);
+}
+
+function onReactionRemoved(data) {
+  const m = state.messages.find((x) => x.id === data.message_id);
+  if (!m?.reactions?.some((x) => x.id === data.id)) return;
+  m.reactions = m.reactions.filter((x) => x.id !== data.id);
+  replaceMessage(m);
+}
+
+/** The small emoji menu of a message's "React" button. */
+function showReactionPicker(m, anchor) {
+  document.querySelector(".reaction-picker")?.remove();
+  const close = () => {
+    picker.remove();
+    document.removeEventListener("pointerdown", outside, true);
+  };
+  const outside = (ev) => { if (!picker.contains(ev.target)) close(); };
+  const pick = (emoji) => {
+    close();
+    const already = groupReactions(m.reactions || [], state.session?.user.id).find((g) => g.emoji === emoji)?.mine;
+    if (!already) toggleReaction(m, emoji);
+  };
+  const other = el("input", { type: "text", placeholder: "Other emoji", maxLength: 16, class: "other" });
+  other.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") close();
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    const emoji = other.value.trim();
+    if (validEmoji(emoji)) pick(emoji);
+    else other.classList.add("invalid");
+  });
+  const picker = el("div", { class: "reaction-picker" },
+    ...QUICK_REACTIONS.map((emoji) => el("button", { type: "button", textContent: emoji, onclick: () => pick(emoji) })),
+    other);
+  document.body.append(picker);
+  const rect = anchor.getBoundingClientRect();
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - picker.offsetWidth - 8));
+  const top = rect.bottom + picker.offsetHeight + 8 > window.innerHeight ? rect.top - picker.offsetHeight - 4 : rect.bottom + 4;
+  picker.style.left = `${left}px`;
+  picker.style.top = `${Math.max(8, top)}px`;
+  document.addEventListener("pointerdown", outside, true);
+}
+
+// ------------------------------------------------------------------ replies
+
+/** Characters of the replied-to message that travel along as a quote. */
+const REPLY_QUOTE_LEN = 200;
+
+function startReply(m) {
+  state.replyTo = m;
+  renderReplyBar();
+  $("message-input").focus();
+}
+
+function cancelReply() {
+  state.replyTo = null;
+  renderReplyBar();
+}
+
+function renderReplyBar() {
+  const m = state.replyTo;
+  $("reply-bar").hidden = !m;
+  if (!m) return $("reply-bar").replaceChildren();
+  const author = userInfo(m.author_id);
+  $("reply-bar").replaceChildren(
+    el("span", { class: "muted", textContent: "Replying to " }),
+    el("strong", { textContent: author?.display_name || m.author_name || "someone" }),
+    el("span", { class: "quote", textContent: replyQuoteText(m) }),
+    el("button", { type: "button", class: "small", textContent: "✕", title: "Cancel reply (Esc)", onclick: cancelReply }));
+}
+
+function replyQuoteText(m) {
+  const text = plainText(formatMessage(m.content || "")).replace(/\s+/g, " ").trim();
+  return text.length > REPLY_QUOTE_LEN ? `${text.slice(0, REPLY_QUOTE_LEN - 1)}…` : text;
+}
+
+/** What a reply carries about the message it answers. */
+function replyInfo(m) {
+  return m ? { id: m.id, author_id: m.author_id, text: replyQuoteText(m) } : null;
 }
 
 /** What we know about a user: name, display name and avatar. */
@@ -810,7 +970,7 @@ async function editMessage(m) {
     submit: (v) => {
       if (!v.content) return "A message cannot be empty; delete it instead.";
       return tryText(async () => {
-        const body = await outgoing(m.channel_id, v.content, m.files);
+        const body = await outgoing(m.channel_id, v.content, m.files, m.reply);
         replaceMessage(await openMessage(await api("PATCH", `/channels/${m.channel_id}/messages/${m.id}`, body)));
       });
     },
@@ -1028,10 +1188,11 @@ $("composer").addEventListener("submit", async (ev) => {
       files.push({ id: info.id, name: file.name, type: file.type || "application/octet-stream", size: file.size, key: sealed.key });
     }
     const ids = files.map((f) => f.id);
-    const body = await outgoing(ch.id, content, files);
+    const body = await outgoing(ch.id, content, files, replyInfo(state.replyTo));
     const message = await openMessage(await api("POST", `/channels/${ch.id}/messages`, { ...body, attachment_ids: ids }));
     state.pendingFiles = [];
     renderPending();
+    cancelReply();
     $("message-input").value = "";
     typingSentAt = 0;
     setStatus("");
@@ -1117,6 +1278,8 @@ $("message-input").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && !ev.shiftKey) {
     ev.preventDefault();
     $("composer").requestSubmit();
+  } else if (ev.key === "Escape" && state.replyTo) {
+    cancelReply();
   }
 });
 
@@ -1545,6 +1708,12 @@ function onGatewayEvent(e) {
     case "message_deleted":
       removeMessage(e.data.id);
       break;
+    case "reaction_added":
+      onReactionAdded(e.data);
+      break;
+    case "reaction_removed":
+      onReactionRemoved(e.data);
+      break;
     case "voice_joined":
       if (inGroup && !state.voice.some((v) => v.channel_id === e.channel_id && v.user_id === e.data.user_id)) {
         state.voice.push({ channel_id: e.channel_id, user_id: e.data.user_id });
@@ -1633,31 +1802,67 @@ function requireApproval() {
   if (!state.keyring?.approved) throw new Error("Approve this browser for encryption first (click your name).");
 }
 
-async function outgoing(channelId, content, files = []) {
+async function outgoing(channelId, content, files = [], reply = null) {
   requireApproval();
   const names = mentionedNames(content);
   const users = [...state.members.values(), ...state.dms.map((d) => d.user)];
-  const mentions = [...new Set(users.filter((u) => names.includes(u.name?.toLowerCase())).map((u) => u.id ?? u.user_id))];
+  const mentioned = users.filter((u) => names.includes(u.name?.toLowerCase())).map((u) => u.id ?? u.user_id);
+  // A reply notifies the author of the message it answers.
+  if (reply?.author_id && reply.author_id !== state.session?.user.id) mentioned.push(reply.author_id);
+  const mentions = [...new Set(mentioned)];
   const body = files?.length ? { text: content, files } : { text: content };
+  if (reply) body.reply = reply;
   return { ...(await state.keyring.encrypt(channelId, body)), mentions };
 }
 
 /** Decrypts an encrypted message in place; marks it locked without a key. */
 async function openMessage(m) {
-  if (!m?.encrypted || m.opened) return m;
-  m.envelope ??= m.content;
+  if (!m) return m;
+  if (m.encrypted && !m.opened) {
+    m.envelope ??= m.content;
+    try {
+      if (!state.keyring) throw new Error("no keys");
+      const body = await state.keyring.decrypt(m.channel_id, m.author_id, m.envelope);
+      m.content = typeof body.text === "string" ? body.text : "";
+      applyFiles(m, body.files);
+      m.reply = validReply(body.reply);
+      m.opened = true;
+      m.locked = false;
+    } catch {
+      m.content = "";
+      m.locked = true;
+    }
+  }
+  if (m.reactions?.length) await Promise.all(m.reactions.map((r) => openReaction(m, r)));
+  return m;
+}
+
+/** The reply part of a message body, or null when it is missing or malformed. */
+function validReply(reply) {
+  if (!reply || typeof reply.id !== "string" || !/^[0-9a-f-]{36}$/i.test(reply.id)) return null;
+  return {
+    id: reply.id,
+    author_id: typeof reply.author_id === "string" ? reply.author_id : null,
+    text: typeof reply.text === "string" ? reply.text.slice(0, REPLY_QUOTE_LEN) : "",
+  };
+}
+
+/**
+ * Decrypts a reaction's emoji into `r.emoji` (null if it does not open or
+ * belongs to another message, so the server cannot move reactions around).
+ */
+async function openReaction(m, r) {
+  if (r.emoji !== undefined && !r.locked) return;
   try {
     if (!state.keyring) throw new Error("no keys");
-    const body = await state.keyring.decrypt(m.channel_id, m.author_id, m.envelope);
-    m.content = typeof body.text === "string" ? body.text : "";
-    applyFiles(m, body.files);
-    m.opened = true;
-    m.locked = false;
+    const body = await state.keyring.decrypt(m.channel_id, r.user_id, r.content);
+    r.emoji = body.message === m.id && validEmoji(body.reaction) ? body.reaction : null;
+    r.locked = false;
   } catch {
-    m.content = "";
-    m.locked = true;
+    // Its key may still arrive; reopenLocked tries again.
+    r.emoji = null;
+    r.locked = true;
   }
-  return m;
 }
 
 /** Puts the names, types and keys from an encrypted message on its attachments. */
@@ -1676,9 +1881,9 @@ function applyFiles(m, files) {
 
 /** Tries locked messages of the open channel again, e.g. after keys arrived. */
 async function reopenLocked() {
-  for (const m of state.messages.filter((x) => x.locked)) {
+  for (const m of state.messages.filter((x) => x.locked || x.reactions?.some((r) => r.locked))) {
     await openMessage(m);
-    if (!m.locked) replaceMessage(m);
+    replaceMessage(m);
   }
 }
 
