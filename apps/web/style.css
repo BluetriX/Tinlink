@@ -532,8 +532,59 @@ button.toggle.on {
 }
 
 #pending-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 0 16px 8px;
   font-size: 12px;
+}
+
+#pending-files:empty {
+  display: none;
+}
+
+.pending-file {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 96px;
+}
+
+.pending-file img,
+.pending-file .file-icon {
+  width: 96px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.pending-file .file-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+}
+
+.pending-file .name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pending-file .remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 0 6px;
+}
+
+.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
 }
 
 #status {

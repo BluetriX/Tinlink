@@ -923,15 +923,73 @@ document.addEventListener("visibilitychange", markRead);
 
 $("attach").addEventListener("click", () => $("file-input").click());
 $("file-input").addEventListener("change", () => {
-  state.pendingFiles.push(...$("file-input").files);
+  addPending([...$("file-input").files]);
   $("file-input").value = "";
-  renderPending();
 });
 
+/** Files from the clipboard: screenshots and copied images get attached. */
+$("message-input").addEventListener("paste", (ev) => {
+  const files = [...(ev.clipboardData?.files || [])];
+  if (!files.length || $("attach").hidden) return;
+  // A copied web page may carry both text and an image; keep the text then.
+  if (!ev.clipboardData.getData("text/plain")) ev.preventDefault();
+  addPending(files.map(pastedName));
+});
+
+/** Files dropped anywhere on the chat column. */
+const chatColumn = $("composer").parentElement;
+chatColumn.addEventListener("dragover", (ev) => {
+  if (!ev.dataTransfer?.types.includes("Files") || $("composer").hidden || $("attach").hidden) return;
+  ev.preventDefault();
+  chatColumn.classList.add("dropping");
+});
+chatColumn.addEventListener("dragleave", (ev) => {
+  if (!chatColumn.contains(ev.relatedTarget)) chatColumn.classList.remove("dropping");
+});
+chatColumn.addEventListener("drop", (ev) => {
+  chatColumn.classList.remove("dropping");
+  if (!ev.dataTransfer?.files.length || $("composer").hidden || $("attach").hidden) return;
+  ev.preventDefault();
+  addPending([...ev.dataTransfer.files]);
+  $("message-input").focus();
+});
+
+/** Clipboard images are all called "image.png"; give them a time stamp instead. */
+function pastedName(file) {
+  if (file.name && file.name !== "image.png") return file;
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+  const ext = (file.type.split("/")[1] || "png").replace("jpeg", "jpg");
+  return new File([file], `pasted-${stamp}.${ext}`, { type: file.type });
+}
+
+function addPending(files) {
+  state.pendingFiles.push(...files);
+  renderPending();
+}
+
+/** Object URLs of the pending image previews, freed on every render. */
+let pendingPreviews = [];
+
 function renderPending() {
-  $("pending-files").textContent = state.pendingFiles.length
-    ? `To send: ${state.pendingFiles.map((f) => f.name).join(", ")}`
-    : "";
+  for (const url of pendingPreviews) URL.revokeObjectURL(url);
+  pendingPreviews = [];
+  $("pending-files").replaceChildren(...state.pendingFiles.map((file, i) => {
+    let preview;
+    if (file.type.startsWith("image/")) {
+      const url = URL.createObjectURL(file);
+      pendingPreviews.push(url);
+      preview = el("img", { src: url, alt: file.name });
+    } else {
+      preview = el("span", { class: "file-icon", textContent: "📎" });
+    }
+    return el("div", { class: "pending-file", title: `${file.name} (${formatSize(file.size)})` },
+      preview,
+      el("span", { class: "name", textContent: file.name }),
+      el("button", {
+        type: "button", class: "small remove", textContent: "✕", title: "Remove",
+        onclick: () => { state.pendingFiles.splice(i, 1); renderPending(); },
+      }));
+  }));
 }
 
 $("composer").addEventListener("submit", async (ev) => {
