@@ -8,6 +8,8 @@
   --border: #d6d9de;
   --accent: #2f6feb;
   --accent-fg: #ffffff;
+  /* Text in the accent colour (links); lighter on dark backgrounds. */
+  --link: #2f6feb;
   --speaking: #1a9e55;
   --error: #c53030;
   font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
@@ -21,6 +23,7 @@
     --panel: #22252b;
     --panel-2: #1c1f24;
     --border: #363a42;
+    --link: #79b8ff;
   }
 }
 
@@ -66,7 +69,7 @@ button.small {
 button.link {
   background: none;
   border: none;
-  color: var(--accent);
+  color: var(--link);
   padding: 0;
 }
 
@@ -307,7 +310,7 @@ label.inline input {
 }
 
 .channel .join:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .voice-users {
@@ -322,7 +325,7 @@ label.inline input {
 }
 
 .voice-users li.moderatable:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .voice-users li {
@@ -412,7 +415,7 @@ label.inline input {
 
 .share-info {
   font-size: 12px;
-  color: var(--accent);
+  color: var(--link);
   margin-bottom: 4px;
 }
 
@@ -1089,7 +1092,7 @@ input[type="range"] {
 
 .hit .where {
   font-size: 12px;
-  color: var(--accent);
+  color: var(--link);
   margin-right: 6px;
 }
 
@@ -1394,7 +1397,7 @@ button.danger {
 }
 
 .message .text a {
-  color: var(--accent);
+  color: var(--link);
   text-decoration: underline;
 }
 
