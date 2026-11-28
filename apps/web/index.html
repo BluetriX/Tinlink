@@ -150,12 +150,13 @@
     <section id="chat">
       <header class="bar">
         <strong id="channel-name">Select a channel</strong>
-        <input id="search-input" type="search" placeholder="Search messages" maxlength="200" aria-label="Search messages">
+        <input id="search-input" type="search" placeholder="Search this group and DMs" maxlength="200" aria-label="Search messages">
       </header>
       <div id="cameras"></div>
       <div id="stage"></div>
       <div id="media-resizer" class="resizer" title="Drag to resize, double-click to reset"></div>
       <div id="messages" aria-live="polite"></div>
+      <button id="jump-latest" type="button" class="small" hidden></button>
       <div id="settings" hidden>
         <nav id="settings-tabs"></nav>
         <div id="settings-body"></div>

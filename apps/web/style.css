@@ -473,6 +473,7 @@ button.toggle.on {
 /* Chat */
 
 #chat {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1697,4 +1698,40 @@ button.danger {
 body.resizing {
   cursor: ns-resize;
   user-select: none;
+}
+
+/* Unread line and jump button */
+.unread-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  color: var(--error);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.unread-line::before,
+.unread-line::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--error);
+}
+
+#jump-latest {
+  position: absolute;
+  right: 28px;
+  z-index: 5;
+  border-radius: 14px;
+  padding: 4px 12px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+#jump-latest[hidden] {
+  display: none;
 }

@@ -705,6 +705,8 @@ function openChannel(ch) {
   hideAutocomplete();
   // Nothing to remember until the new channel is shown where it was left.
   restoringPosition = Boolean(ch);
+  unseenCount = 0;
+  $("jump-latest").hidden = true;
   $("messages").replaceChildren();
   if (!ch) {
     $("channel-name").textContent = state.view === "dms" ? "No conversation" : state.group ? "No channel" : "Select a channel";
@@ -728,6 +730,8 @@ function openChannel(ch) {
 async function loadMessages(before) {
   const ch = state.channel;
   if (!ch) return;
+  // Read before markRead moves it: where the "new messages" line goes.
+  const lastRead = before ? null : ch.last_read_id;
   const query = before ? `?limit=50&before=${before}` : "?limit=50";
   const page = await run(() => api("GET", `/channels/${ch.id}/messages${query}`));
   if (!page || state.channel !== ch) return;
@@ -745,7 +749,7 @@ async function loadMessages(before) {
   } else {
     state.messages = page;
     box.replaceChildren(...page.map(renderMessage));
-    await restoreSavedPosition(ch);
+    await restoreSavedPosition(ch, lastRead);
     markRead();
   }
 }
@@ -763,7 +767,7 @@ function readAnchor() {
   const box = $("messages");
   scrollAnchor.bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   const top = box.getBoundingClientRect().top;
-  const node = [...box.children].find((n) => n.getBoundingClientRect().bottom > top + 1);
+  const node = [...box.children].find((n) => n.dataset.id && n.getBoundingClientRect().bottom > top + 1);
   scrollAnchor.id = node?.dataset.id || null;
   scrollAnchor.offset = node ? Math.round(node.getBoundingClientRect().top - top) : 0;
 }
@@ -795,38 +799,86 @@ function savePosition() {
   }, 300);
 }
 
-/** Scrolls a freshly opened channel to where the reader left it, else to the newest message. */
-async function restoreSavedPosition(ch) {
-  const saved = (store.get(SCROLL_KEY) || {})[ch.id];
-  Object.assign(scrollAnchor, { bottom: true, id: null, offset: 0 });
-  if (saved?.id && typeof saved.id === "string") {
-    try {
-      // Page back until the message is loaded (ids sort by time).
-      for (let i = 0; i < 10 && state.channel === ch && !state.messages.some((m) => m.id === saved.id); i++) {
-        if (state.noOlder || !state.messages.length || state.messages[0].id < saved.id) break;
-        await loadMessages(state.messages[0].id);
-      }
-    } finally {
-      if (state.channel === ch) restoringPosition = false;
-    }
-    if (state.channel !== ch) return;
-    if (state.messages.some((m) => m.id === saved.id)) {
-      Object.assign(scrollAnchor, { bottom: false, id: saved.id, offset: Number(saved.offset) || 0 });
-    }
+/** Pages back through the open channel until the message with this id (or an older one) is loaded. */
+async function loadBackTo(ch, id) {
+  for (let i = 0; i < 10 && state.channel === ch && !state.messages.some((m) => m.id <= id); i++) {
+    if (state.noOlder || !state.messages.length) break;
+    await loadMessages(state.messages[0].id);
   }
-  restoringPosition = false;
-  applyAnchor();
 }
+
+/**
+ * Scrolls a freshly opened channel to where the reader left it; with
+ * unread messages and no saved spot, to the "new messages" line; else to
+ * the newest message.
+ */
+async function restoreSavedPosition(ch, lastRead) {
+  const saved = (store.get(SCROLL_KEY) || {})[ch.id];
+  const me = state.session?.user.id;
+  Object.assign(scrollAnchor, { bottom: true, id: null, offset: 0 });
+  try {
+    if (saved?.id && typeof saved.id === "string") await loadBackTo(ch, saved.id);
+    const unread = lastRead && state.messages.at(-1)?.id > lastRead
+      && state.messages.some((m) => m.id > lastRead && m.author_id !== me);
+    if (unread) await loadBackTo(ch, lastRead);
+    if (state.channel !== ch) return;
+    const firstUnread = unread ? state.messages.find((m) => m.id > lastRead) : null;
+    if (firstUnread) showUnreadLine(firstUnread.id);
+    if (saved?.id && state.messages.some((m) => m.id === saved.id)) {
+      Object.assign(scrollAnchor, { bottom: false, id: saved.id, offset: Number(saved.offset) || 0 });
+    } else if (firstUnread) {
+      Object.assign(scrollAnchor, { bottom: false, id: firstUnread.id, offset: 48 });
+    }
+  } finally {
+    if (state.channel === ch) restoringPosition = false;
+  }
+  applyAnchor();
+  readAnchor();
+  updateJumpButton();
+}
+
+/** The "new messages" line above the first message the reader has not seen. */
+function showUnreadLine(messageId) {
+  $("messages").querySelector(".unread-line")?.remove();
+  const node = $("messages").querySelector(`[data-id="${messageId}"]`);
+  node?.before(el("div", { class: "unread-line", role: "separator" }, el("span", { textContent: "New messages" })));
+}
+
+/** Messages that arrived while the reader was scrolled up. */
+let unseenCount = 0;
+
+/** Shows the "jump to the newest message" button while the reader is scrolled up. */
+function updateJumpButton() {
+  const box = $("messages");
+  const button = $("jump-latest");
+  if (scrollAnchor.bottom || box.hidden || !state.channel) {
+    button.hidden = true;
+    unseenCount = 0;
+    return;
+  }
+  button.textContent = unseenCount ? `↓ ${unseenCount} new message${unseenCount === 1 ? "" : "s"}` : "↓ Jump to newest";
+  button.hidden = false;
+  button.style.top = `${box.offsetTop + box.clientHeight - button.offsetHeight - 12}px`;
+}
+
+$("jump-latest").addEventListener("click", () => {
+  scrollAnchor.bottom = true;
+  applyAnchor();
+});
 
 // Images and videos change the height once loaded; keep the reader's place.
 $("messages").addEventListener("load", applyAnchor, true);
-new ResizeObserver(applyAnchor).observe($("messages"));
+new ResizeObserver(() => {
+  applyAnchor();
+  updateJumpButton();
+}).observe($("messages"));
 
 $("messages").addEventListener("scroll", async () => {
   const box = $("messages");
   if (!restoringPosition) {
     readAnchor();
     savePosition();
+    updateJumpButton();
   }
   if (box.scrollTop > 40 || state.loadingOlder || state.noOlder || !state.messages.length || restoringPosition) return;
   state.loadingOlder = true;
@@ -1149,6 +1201,10 @@ function addMessage(m) {
   state.messages.push(m);
   box.append(renderMessage(m));
   if (atBottom) box.scrollTop = box.scrollHeight;
+  else if (m.author_id !== state.session?.user.id) {
+    unseenCount++;
+    updateJumpButton();
+  }
 }
 
 function replaceMessage(m) {
@@ -1303,6 +1359,7 @@ $("composer").addEventListener("submit", async (ev) => {
     ch.last_message_id = message.id;
     ch.last_read_id = message.id;
     $("messages").scrollTop = $("messages").scrollHeight;
+    $("messages").querySelector(".unread-line")?.remove();
   } catch (e) {
     setStatus(e.message || String(e), true);
   } finally {
@@ -1500,33 +1557,124 @@ $("message-input").addEventListener("keydown", (ev) => {
 
 // ----------------------------------------------------------------- search
 
-const search = { query: "", hits: [] };
+const search = { query: "", hits: [], shown: 0, running: 0 };
+/** Results shown per page of the result list. */
+const SEARCH_PAGE = 50;
+/** Messages fetched per channel at most when searching (newest first). */
+const SEARCH_MAX_PER_CHANNEL = 5000;
 
 function closeSearch() {
   $("search-results").hidden = true;
   $("messages").hidden = false;
+  updateJumpButton();
+}
+
+/**
+ * Decrypted history per channel for searching in the browser: the server
+ * cannot read encrypted messages, so it cannot search them either. Filled
+ * on the first search and kept current by gateway events; it lives only in
+ * this page's memory.
+ */
+const searchCache = new Map();
+
+/** Fetches the messages of a channel that are not cached yet, newest first. */
+async function syncSearchCache(channelId) {
+  let entry = searchCache.get(channelId);
+  if (!entry) searchCache.set(channelId, (entry = { messages: new Map(), complete: false }));
+  // New messages since the last search, until one we already have.
+  let before = null;
+  for (;;) {
+    const page = await api("GET", `/channels/${channelId}/messages?limit=100${before ? `&before=${before}` : ""}`);
+    await Promise.all(page.map(openMessage));
+    let known = false;
+    for (const m of page) {
+      if (entry.messages.has(m.id)) known = true;
+      entry.messages.set(m.id, m);
+    }
+    if (page.length < 100) entry.complete = true;
+    if (known || page.length < 100 || entry.messages.size >= SEARCH_MAX_PER_CHANNEL) break;
+    before = page.at(-1).id;
+  }
+  // Then the older history, if a previous search stopped early.
+  while (!entry.complete && entry.messages.size < SEARCH_MAX_PER_CHANNEL) {
+    const oldest = [...entry.messages.keys()].sort()[0];
+    const page = await api("GET", `/channels/${channelId}/messages?limit=100&before=${oldest}`);
+    await Promise.all(page.map(openMessage));
+    for (const m of page) entry.messages.set(m.id, m);
+    if (page.length < 100) entry.complete = true;
+  }
+  return entry;
+}
+
+/** Keeps the search cache in step with new, edited and deleted messages. */
+function updateSearchCache(type, m) {
+  const entry = searchCache.get(m.channel_id);
+  if (!entry) return;
+  if (type === "message_deleted") entry.messages.delete(m.id);
+  else if (type === "message_created" || entry.messages.has(m.id)) entry.messages.set(m.id, m);
+}
+
+/** Channels to search: the open group's channels and all direct messages. */
+function searchScope() {
+  const scope = state.dms.map((dm) => ({ id: dm.id, group_id: null, name: dm.user.display_name || dm.user.name }));
+  if (state.group) {
+    for (const ch of state.channels) scope.push({ id: ch.id, group_id: state.group.id, name: ch.name });
+  }
+  return scope;
+}
+
+/** Whether every term starts a word of the message text or of an attachment name. */
+function messageMatches(m, terms) {
+  const text = [m.content || "", ...(m.attachments || []).map((a) => a.filename || "")].join("\n");
+  return terms.every((t) => highlightRanges(text, [t]).length > 0);
 }
 
 async function runSearch(query, more = false) {
-  const before = more ? search.hits.at(-1)?.id : null;
-  const params = new URLSearchParams({ q: query, limit: "50" });
-  if (before) params.set("before", before);
-  const page = await run(() => api("GET", `/search?${params}`));
-  if (!page) return;
-  search.query = query;
+  if (more) {
+    showSearchHits();
+    return;
+  }
   const terms = searchTerms(query);
-  // The server cannot search encrypted messages; add the loaded ones that match.
-  if (!more) page.unshift(...localHits(terms).filter((h) => !page.some((p) => p.id === h.id)));
-  search.hits = more ? [...search.hits, ...page] : page;
-  const hits = page.map((h) => renderHit(h, terms));
-  if (more) $("search-hits").append(...hits);
-  else $("search-hits").replaceChildren(...hits);
-  $("search-summary").textContent = search.hits.length
-    ? `${search.hits.length}${page.length === 50 ? "+" : ""} results for “${query}”`
-    : `No results for “${query}”`;
-  $("search-more").hidden = page.length < 50;
+  const token = ++search.running;
+  search.query = query;
+  search.hits = [];
+  search.shown = 0;
+  $("search-hits").replaceChildren();
+  $("search-more").hidden = true;
   $("messages").hidden = true;
+  $("jump-latest").hidden = true;
   $("search-results").hidden = false;
+  const scope = searchScope();
+  let done = 0;
+  $("search-summary").textContent = `Searching ${scope.length} channels…`;
+  const hits = [];
+  await Promise.all(scope.map(async (ch) => {
+    try {
+      const entry = await syncSearchCache(ch.id);
+      for (const m of entry.messages.values()) {
+        if (!m.locked && messageMatches(m, terms)) hits.push({ ...m, group_id: ch.group_id, channel_name: ch.name });
+      }
+    } catch {
+      // A channel we may not read (any more); skip it.
+    }
+    done++;
+    if (token === search.running) $("search-summary").textContent = `Searching… ${done} of ${scope.length} channels`;
+  }));
+  if (token !== search.running) return;
+  search.hits = hits.sort((a, b) => (a.id < b.id ? 1 : -1));
+  showSearchHits();
+}
+
+/** Shows the next page of search results. */
+function showSearchHits() {
+  const terms = searchTerms(search.query);
+  const page = search.hits.slice(search.shown, search.shown + SEARCH_PAGE);
+  $("search-hits").append(...page.map((h) => renderHit(h, terms)));
+  search.shown += page.length;
+  $("search-summary").textContent = search.hits.length
+    ? `${search.hits.length} results for “${search.query}”`
+    : `No results for “${search.query}”`;
+  $("search-more").hidden = search.shown >= search.hits.length;
 }
 
 /** Text with the matched words wrapped in <mark>, built from DOM nodes. */
@@ -1540,17 +1688,6 @@ function highlighted(text, terms) {
   }
   nodes.push(text.slice(pos));
   return nodes;
-}
-
-/** Opened encrypted messages of the open channel that contain every term. */
-function localHits(terms) {
-  const ch = state.channel;
-  if (!ch || !terms.length) return [];
-  const dm = state.dms.find((d) => d.id === ch.id);
-  return state.messages
-    .filter((m) => m.encrypted && !m.locked && terms.every((t) => m.content.toLowerCase().includes(t)))
-    .reverse()
-    .map((m) => ({ ...m, group_id: dm ? null : ch.group_id, channel_name: dm ? dm.user.display_name : ch.name }));
 }
 
 function renderHit(h, terms) {
@@ -1915,12 +2052,19 @@ function onGatewayEvent(e) {
   const inGroup = state.group && e.group_id === state.group.id;
   switch (e.type) {
     case "message_created":
-      openMessage(e.data).then(() => onMessageCreated(e));
+      openMessage(e.data).then(() => {
+        updateSearchCache(e.type, e.data);
+        onMessageCreated(e);
+      });
       break;
     case "message_updated":
-      openMessage(e.data).then(replaceMessage);
+      openMessage(e.data).then((m) => {
+        updateSearchCache(e.type, m);
+        replaceMessage(m);
+      });
       break;
     case "message_deleted":
+      updateSearchCache(e.type, { id: e.data.id, channel_id: e.channel_id });
       removeMessage(e.data.id);
       break;
     case "reaction_added":
