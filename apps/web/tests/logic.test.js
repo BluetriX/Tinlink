@@ -260,3 +260,39 @@ test("formatting buttons wrap the selection", async () => {
   assert.deepEqual(wrapSelection("ab", 2, 2, "*"), { text: "ab**", start: 3, end: 3 });
   assert.deepEqual(wrapSelection("look x", 5, 6, "```\n", "\n```"), { text: "look \n```\nx\n```", start: 10, end: 11 });
 });
+
+test("code highlighting per language", async () => {
+  const { highlightCode } = await import("../logic.js");
+  const types = (code, lang) => highlightCode(code, lang).filter((t) => t.type !== "plain").map((t) => [t.type, t.text]);
+  assert.deepEqual(types("def f(x):\n    return None  # nothing", "py"), [
+    ["keyword", "def"], ["keyword", "return"], ["keyword", "None"], ["comment", "# nothing"]]);
+  assert.deepEqual(types('<# block\ncomment #>\nForEach ($item in $env:PATH) { Get-Item $item -Force } # end', "ps"), [
+    ["comment", "<# block\ncomment #>"], ["keyword", "ForEach"], ["variable", "$item"], ["keyword", "in"],
+    ["variable", "$env:PATH"], ["function", "Get-Item"], ["variable", "$item"], ["comment", "# end"]]);
+  assert.deepEqual(types('if [ -n "$HOME" ]; then echo ${USER} $#; fi # done', "bash"), [
+    ["keyword", "if"], ["string", '"$HOME"'], ["keyword", "then"], ["keyword", "echo"], ["variable", "${USER}"],
+    ["variable", "$#"], ["keyword", "fi"], ["comment", "# done"]]);
+  assert.deepEqual(types("services:\n  web:\n    image: nginx:1.27 # pinned\n    ports: [80]\n  - name: x", "yaml"), [
+    ["key", "services"], ["key", "web"], ["key", "image"], ["number", "1.27"], ["comment", "# pinned"], ["key", "ports"],
+    ["number", "80"], ["key", "name"]]);
+  assert.deepEqual(types('{"a": "b", "n": 1.5, "ok": true, "x": null}', "json"), [
+    ["key", '"a"'], ["string", '"b"'], ["key", '"n"'], ["number", "1.5"], ["key", '"ok"'], ["keyword", "true"],
+    ["key", '"x"'], ["keyword", "null"]]);
+  // Unterminated block comments run to the end.
+  assert.deepEqual(types("x /* open\nstill", "js"), [["comment", "/* open\nstill"]]);
+});
+
+test("spoiler blocks", async () => {
+  const { formatMessage, plainText, wrapSelection } = await import("../logic.js");
+  const nodes = formatMessage("before\n||\nsecret **bold**\n```py\nx = 1\n```\n||\nafter");
+  assert.deepEqual(nodes.map((n) => n.type), ["text", "spoilerblock", "text"]);
+  assert.deepEqual(nodes[1].children.map((n) => n.type), ["text", "bold", "codeblock"]);
+  assert.equal(nodes[0].text, "before");
+  assert.equal(nodes[2].text, "after");
+  assert.equal(plainText(nodes), "before▒▒▒after");
+  // Inline spoilers and lonely bars are no blocks.
+  assert.deepEqual(formatMessage("a ||b|| c").map((n) => n.type), ["text", "spoiler", "text"]);
+  assert.deepEqual(formatMessage("||\nno end").map((n) => n.type), ["text"]);
+  assert.deepEqual(wrapSelection("x\ny", 0, 3, "||\n", "\n||"), { text: "||\nx\ny\n||", start: 3, end: 6 });
+  assert.deepEqual(wrapSelection("ab cd", 3, 4, "||\n", "\n||"), { text: "ab \n||\nc\n||\nd", start: 7, end: 8 });
+});

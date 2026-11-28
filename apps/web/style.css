@@ -518,6 +518,7 @@ button.toggle.on {
 }
 
 #composer {
+  position: relative;
   display: flex;
   gap: 6px;
   align-items: flex-end;
@@ -766,7 +767,7 @@ dialog h2 {
 .screen {
   position: relative;
   flex: 1 1 360px;
-  max-height: 45vh;
+  max-height: var(--media-height, 45vh);
   background: #000;
   border-radius: 6px;
   overflow: hidden;
@@ -776,7 +777,7 @@ dialog h2 {
   display: block;
   width: 100%;
   height: 100%;
-  max-height: 45vh;
+  max-height: var(--media-height, 45vh);
   object-fit: contain;
   cursor: zoom-in;
 }
@@ -806,7 +807,7 @@ dialog h2 {
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   gap: 6px;
   width: 100%;
-  max-width: calc(48vh * 16 / 9 * var(--cols) / var(--rows));
+  max-width: calc(var(--media-height, 48vh) * 16 / 9 * var(--cols) / var(--rows));
   margin: 0 auto;
   padding: 8px 16px 0;
   box-sizing: border-box;
@@ -1602,10 +1603,89 @@ button.danger {
 .tok-string { color: #50a14f; }
 .tok-number { color: #b76b01; }
 .tok-comment { color: #8a8f98; font-style: italic; }
+.tok-variable { color: #e45649; }
+.tok-key { color: #4078f2; }
+.tok-function { color: #0184bc; }
 
 @media (prefers-color-scheme: dark) {
   .tok-keyword { color: #c678dd; }
   .tok-string { color: #98c379; }
   .tok-number { color: #d19a66; }
   .tok-comment { color: #7f848e; }
+  .tok-variable { color: #e06c75; }
+  .tok-key { color: #61afef; }
+  .tok-function { color: #56b6c2; }
+}
+
+/* Spoiler blocks */
+.spoiler-block {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px dashed var(--border);
+  cursor: pointer;
+}
+
+.spoiler-block .spoiler-content {
+  display: none;
+}
+
+.spoiler-block .spoiler-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.spoiler-block.revealed {
+  border-style: solid;
+  cursor: auto;
+}
+
+.spoiler-block.revealed .spoiler-label {
+  display: none;
+}
+
+.spoiler-block.revealed .spoiler-content {
+  display: block;
+}
+
+/* Drag handles for the media area and the message box */
+.resizer {
+  flex: none;
+  height: 8px;
+  cursor: ns-resize;
+  touch-action: none;
+  position: relative;
+}
+
+.resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 36px;
+  height: 2px;
+  margin-left: -18px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.resizer:hover::after {
+  background: var(--accent);
+}
+
+#cameras:empty + #stage:empty + #media-resizer {
+  display: none;
+}
+
+#input-resizer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -5px;
+}
+
+body.resizing {
+  cursor: ns-resize;
+  user-select: none;
 }

@@ -381,6 +381,20 @@ const MAX_STYLE_DEPTH = 4;
  * literal; links inside a URL never turn into styles.
  */
 export function formatMessage(text) {
+  // A spoiler block is a "||" line, anything (even code), and a "||" line.
+  const nodes = [];
+  let last = 0;
+  for (const m of text.matchAll(/(?<=^|\n)\|\|[ \t]*\n([\s\S]*?)\n\|\|[ \t]*(?=\n|$)/g)) {
+    nodes.push(...formatBlocks(text.slice(last, m.index).replace(/\n$/, "")));
+    nodes.push({ type: "spoilerblock", children: formatBlocks(m[1]) });
+    last = m.index + m[0].length;
+    if (text[last] === "\n") last++;
+  }
+  nodes.push(...formatBlocks(text.slice(last)));
+  return nodes;
+}
+
+function formatBlocks(text) {
   const nodes = [];
   let last = 0;
   for (const m of text.matchAll(/```(?:([\w+#.-]{1,20})\n)?([\s\S]*?)```/g)) {
@@ -442,7 +456,7 @@ function linkNodes(text) {
 
 /** The text of a message without its formatting marks, e.g. for a reply quote; spoilers stay hidden. */
 export function plainText(nodes) {
-  return nodes.map((n) => (n.type === "spoiler" ? "▒▒▒" : n.children ? plainText(n.children) : n.text)).join("");
+  return nodes.map((n) => (n.type === "spoiler" || n.type === "spoilerblock" ? "▒▒▒" : n.children ? plainText(n.children) : n.text)).join("");
 }
 
 /** Emojis offered for quick reactions. */
@@ -470,38 +484,98 @@ export function groupReactions(reactions, myId) {
   return [...groups.values()];
 }
 
-/** Keywords highlighted in code blocks, shared by the common languages. */
-const CODE_KEYWORDS = new Set(`
+const words = (list) => new Set(list.trim().split(/\s+/));
+
+/** Keywords for code without a known language, shared by the common languages. */
+const GENERIC_KEYWORDS = words(`
   abstract and as async await break case catch class const continue def default defer del delete do elif else enum
   except export extends false final finally fn for from func function go if impl import in instanceof interface is
   lambda let loop match mod module mut new nil none not null or package pass private protected pub public raise
   return self static struct super switch this throw throws trait true try type typeof undefined union unsafe use
-  var void where while with yield select insert update from where join on group by order having limit values into
-  create table drop alter set begin end then local echo fi esac done
-`.trim().split(/\s+/));
+  var void where while with yield
+`);
 
-/** Languages whose line comments start with "#". */
-const HASH_COMMENTS = new Set(["py", "python", "sh", "bash", "zsh", "shell", "ps1", "powershell", "yaml", "yml", "toml", "rb", "ruby", "r", "perl", "conf", "ini", "dockerfile", "make", "nix"]);
-/** Languages whose line comments start with "--". */
-const DASH_COMMENTS = new Set(["sql", "lua", "haskell", "hs", "elm"]);
+/**
+ * How code blocks of a language are highlighted: comment syntax, keywords,
+ * `$variables` and keys (YAML and JSON).
+ */
+const LANGUAGES = {
+  python: {
+    line: "#",
+    keywords: words(`and as assert async await break class continue def del elif else except False finally for from
+      global if import in is lambda None nonlocal not or pass raise return self True try while with yield match case print`),
+  },
+  powershell: {
+    line: "#", block: ["<#", "#>"], variables: true, ignoreCase: true, cmdlets: true,
+    keywords: words(`begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for
+      foreach from function if in param process return switch throw trap try until using var while workflow
+      true false null -eq -ne -gt -ge -lt -le -like -notlike -match -notmatch -contains -notcontains -in -notin
+      -and -or -not -xor -is -isnot -replace -split -join -f`),
+  },
+  bash: {
+    line: "#", variables: true,
+    keywords: words(`if then else elif fi case esac for while until do done in function select return exit break
+      continue local export readonly declare unset shift source alias echo printf read cd test true false sudo set`),
+  },
+  yaml: { line: "#", keys: "yaml", keywords: words("true false null yes no on off ~") },
+  json: { keys: "json", keywords: words("true false null") },
+  sql: {
+    line: "--", block: ["/*", "*/"], ignoreCase: true,
+    keywords: words(`select from where join left right inner outer full cross on group by order having limit offset
+      insert into values update set delete create alter drop table index view primary key foreign references
+      not null and or in is like between distinct as union all case when then else end with returning default
+      begin commit rollback grant revoke exists count sum avg min max`),
+  },
+};
+const ALIASES = {
+  py: "python", python: "python", python3: "python",
+  ps: "powershell", ps1: "powershell", psm1: "powershell", powershell: "powershell", pwsh: "powershell",
+  sh: "bash", bash: "bash", zsh: "bash", shell: "bash", console: "bash",
+  yaml: "yaml", yml: "yaml",
+  json: "json", jsonc: "json",
+  sql: "sql", psql: "sql", mysql: "sql",
+};
+/** Other languages whose line comments start with "#". */
+const HASH_COMMENTS = new Set(["toml", "rb", "ruby", "r", "perl", "conf", "ini", "dockerfile", "make", "nix"]);
+/** Other languages whose line comments start with "--". */
+const DASH_COMMENTS = new Set(["lua", "haskell", "hs", "elm"]);
+
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Languages with their own highlighting rules, for the help text. */
+export const HIGHLIGHT_LANGUAGES = Object.keys(ALIASES);
 
 /**
  * Splits code into tokens for highlighting: [{ type, text }] with type
- * "comment", "string", "number", "keyword" or "plain". A small generic
- * tokenizer, not a parser: good enough for chat snippets in any language.
+ * "comment", "string", "number", "keyword", "variable", "key", "function"
+ * or "plain". A small tokenizer, not a parser: good enough for chat snippets.
  */
 export function highlightCode(code, lang = "") {
   lang = lang.toLowerCase();
-  const line = HASH_COMMENTS.has(lang) ? "#" : DASH_COMMENTS.has(lang) ? "--" : "//";
-  const lineComment = line === "#" ? "#[^\\n]*" : line === "--" ? "--[^\\n]*" : "\\/\\/[^\\n]*";
-  const block = line === "#" ? "" : "|\\/\\*[\\s\\S]*?(?:\\*\\/|$)";
-  const pattern = new RegExp(
-    `(${lineComment}${block})` +
-    "|(\"(?:[^\"\\\\\\n]|\\\\.)*\"?|'(?:[^'\\\\\\n]|\\\\.)*'?|`(?:[^`\\\\]|\\\\.)*`?)" +
-    "|\\b(0x[\\da-f]+|\\d[\\d_]*(?:\\.\\d+)?(?:e[+-]?\\d+)?)\\b" +
-    "|([A-Za-z_][\\w]*)",
-    "gi",
-  );
+  const known = LANGUAGES[ALIASES[lang]];
+  const profile = known || {
+    line: HASH_COMMENTS.has(lang) ? "#" : DASH_COMMENTS.has(lang) ? "--" : "//",
+    block: HASH_COMMENTS.has(lang) || DASH_COMMENTS.has(lang) ? null : ["/*", "*/"],
+    keywords: GENERIC_KEYWORDS,
+    caseSensitive: true,
+  };
+  const comments = [];
+  if (profile.block) comments.push(`${escapeRe(profile.block[0])}[\\s\\S]*?(?:${escapeRe(profile.block[1])}|(?![\\s\\S]))`);
+  // "#" only starts a comment at a word boundary, so "$#" or "a#b" stay code.
+  if (profile.line === "#") comments.push("(?<![\\w$])#[^\\n]*");
+  else if (profile.line) comments.push(`${escapeRe(profile.line)}[^\\n]*`);
+  const keyPattern = profile.keys === "yaml" ? "(?<=^[ \\t]*(?:- )?)[\\w.\"'/](?:[\\w.\\-\"'/ ]*?[\\w\"'])?(?=[ \\t]*:(?:\\s|$))"
+    : profile.keys === "json" ? "\"(?:[^\"\\\\\\n]|\\\\.)*\"(?=\\s*:)" : null;
+  const parts = [
+    ["comment", comments.join("|") || null],
+    ["key", keyPattern],
+    ["string", "\"(?:[^\"\\\\\\n]|\\\\.)*\"?|'(?:[^'\\\\\\n]|\\\\.)*'?" + (profile.line === "#" && !profile.variables ? "" : "|`(?:[^`\\\\]|\\\\.)*`?")],
+    ["variable", profile.variables ? "\\$(?:\\{[^}\\n]*\\}?|[\\w:]+|[?$!#@*\\d])" : null],
+    ["number", "\\b(?:0x[\\da-f]+|\\d[\\d_]*(?:\\.\\d+)?(?:e[+-]?\\d+)?)\\b"],
+    ["function", profile.cmdlets ? "\\b[A-Za-z]+-[A-Za-z][\\w]*" : null],
+    ["word", profile.ignoreCase ? "-?[A-Za-z_][\\w]*" : "[A-Za-z_][\\w]*"],
+  ].filter(([, re]) => re);
+  const pattern = new RegExp(parts.map(([, re]) => `(${re})`).join("|"), "gim");
   const tokens = [];
   const push = (type, text) => {
     const last = tokens.at(-1);
@@ -510,11 +584,15 @@ export function highlightCode(code, lang = "") {
   };
   let last = 0;
   for (const m of code.matchAll(pattern)) {
+    if (!m[0]) continue;
     if (m.index > last) push("plain", code.slice(last, m.index));
-    if (m[1]) push("comment", m[0]);
-    else if (m[2]) push("string", m[0]);
-    else if (m[3]) push("number", m[0]);
-    else push(CODE_KEYWORDS.has(m[4].toLowerCase()) && (lang === "sql" || m[4] === m[4].toLowerCase()) ? "keyword" : "plain", m[0]);
+    const type = parts[m.slice(1).findIndex((g) => g !== undefined)][0];
+    if (type === "word") {
+      const word = profile.ignoreCase ? m[0].toLowerCase() : m[0];
+      push(profile.keywords.has(word) ? "keyword" : "plain", m[0]);
+    } else {
+      push(type, m[0]);
+    }
     last = m.index + m[0].length;
   }
   if (last < code.length) push("plain", code.slice(last));
@@ -528,11 +606,13 @@ export function highlightCode(code, lang = "") {
  */
 export function wrapSelection(text, start, end, before, after = before) {
   let open = before;
-  // A code block starts on its own line.
-  if (before.startsWith("```") && start > 0 && text[start - 1] !== "\n") open = `\n${before}`;
+  let close = after;
+  // Block marks (code and spoiler blocks) stand on their own lines.
+  if (before.endsWith("\n") && start > 0 && text[start - 1] !== "\n") open = `\n${before}`;
+  if (after.startsWith("\n") && end < text.length && text[end] !== "\n") close = `${after}\n`;
   const selected = text.slice(start, end);
   return {
-    text: text.slice(0, start) + open + selected + after + text.slice(end),
+    text: text.slice(0, start) + open + selected + close + text.slice(end),
     start: start + open.length,
     end: start + open.length + selected.length,
   };

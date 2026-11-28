@@ -814,6 +814,13 @@ function renderFormatted(nodes) {
         return el("em", {}, ...renderFormatted(n.children));
       case "strike":
         return el("s", {}, ...renderFormatted(n.children));
+      case "spoilerblock": {
+        const node = el("div", { class: "spoiler-block", title: "Spoiler: click to show" },
+          el("div", { class: "spoiler-label", textContent: "Spoiler – click to show" }),
+          el("div", { class: "spoiler-content" }, ...renderFormatted(n.children)));
+        node.addEventListener("click", () => node.classList.add("revealed"), { once: true });
+        return node;
+      }
       case "spoiler": {
         const node = el("span", { class: "spoiler", title: "Spoiler: click to show" }, ...renderFormatted(n.children));
         node.addEventListener("click", () => node.classList.add("revealed"), { once: true });
@@ -1260,13 +1267,19 @@ function pickMention(i) {
 function autosizeInput() {
   const input = $("message-input");
   input.style.height = "auto";
-  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+  // A box dragged larger may also grow past the usual limit.
+  input.style.maxHeight = inputMinHeight ? `${Math.max(inputMinHeight, window.innerHeight * 0.4)}px` : "";
+  const content = input.scrollHeight + input.offsetHeight - input.clientHeight;
+  input.style.height = `${Math.max(content, inputMinHeight)}px`;
 }
 
 /** Puts formatting marks around the selection of the message box. */
 function applyFormat(mark) {
   const input = $("message-input");
-  const [before, after] = mark === "```" ? ["```\n", "\n```"] : [mark, mark];
+  const selected = input.value.slice(input.selectionStart, input.selectionEnd);
+  // Code always becomes a block; a spoiler over several lines does too.
+  const block = mark === "```" || (mark === "||" && selected.includes("\n"));
+  const [before, after] = block ? [`${mark}\n`, `\n${mark}`] : [mark, mark];
   const r = wrapSelection(input.value, input.selectionStart, input.selectionEnd, before, after);
   input.focus();
   // execCommand keeps the browser's undo history; fall back to a plain set.
@@ -1274,6 +1287,78 @@ function applyFormat(mark) {
   if (!document.execCommand("insertText", false, r.text)) input.value = r.text;
   input.setSelectionRange(r.start, r.end);
   autosizeInput();
+}
+
+/**
+ * Lets a handle be dragged up and down; `onDrag(dy)` gets the distance from
+ * where the drag started, `onEnd` runs when it is let go.
+ */
+function dragHandle(handle, onStart, onDrag, onEnd) {
+  handle.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    handle.setPointerCapture(ev.pointerId);
+    const y = ev.clientY;
+    onStart();
+    document.body.classList.add("resizing");
+    const move = (e) => onDrag(e.clientY - y);
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      document.body.classList.remove("resizing");
+      onEnd();
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  });
+}
+
+/** Height of the message box set by dragging its top edge (px), or 0 for automatic. */
+let inputMinHeight = Number(settings.load().inputHeight) || 0;
+{
+  let start = 0;
+  dragHandle($("input-resizer"),
+    () => { start = $("message-input").offsetHeight; },
+    (dy) => {
+      const max = window.innerHeight * 0.7;
+      inputMinHeight = Math.round(Math.min(max, Math.max(0, start - dy)));
+      autosizeInput();
+    },
+    () => settings.save({ inputHeight: inputMinHeight }));
+  $("input-resizer").addEventListener("dblclick", () => {
+    inputMinHeight = 0;
+    settings.save({ inputHeight: 0 });
+    autosizeInput();
+  });
+}
+
+autosizeInput();
+
+/** Height of screen shares and webcams above the chat, set by dragging. */
+function setMediaHeight(px) {
+  if (px) $("chat").style.setProperty("--media-height", `${px}px`);
+  else $("chat").style.removeProperty("--media-height");
+}
+setMediaHeight(Number(settings.load().mediaHeight) || 0);
+{
+  let start = 0;
+  let height = 0;
+  dragHandle($("media-resizer"),
+    () => {
+      const media = [$("cameras"), $("stage")].filter((n) => n.children.length);
+      start = Math.max(...media.map((n) => n.getBoundingClientRect().height), 80);
+    },
+    (dy) => {
+      height = Math.round(Math.min(window.innerHeight * 0.85, Math.max(80, start + dy)));
+      setMediaHeight(height);
+    },
+    () => settings.save({ mediaHeight: height }));
+  $("media-resizer").addEventListener("dblclick", () => {
+    setMediaHeight(0);
+    settings.save({ mediaHeight: 0 });
+  });
 }
 
 for (const button of $("format-bar").querySelectorAll("button")) {
