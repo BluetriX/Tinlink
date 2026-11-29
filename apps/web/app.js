@@ -3426,19 +3426,27 @@ $("share-start").addEventListener("click", async () => {
   const size = shareSize(height);
   const hint = $("share-hint").value;
   const degradation = $("share-degradation").value;
+  // Firefox encodes H.264 with the slow OpenH264 software encoder and drops
+  // the resolution under load; its VP8 encoder keeps native shares sharp.
+  // Firefox also ignores the content hint when choosing what to give up, so
+  // "auto" names the preference explicitly there.
+  const firefox = /Firefox\//.test(navigator.userAgent);
+  const effectiveHint = hint === "auto" ? (fps > 30 ? "motion" : "detail") : hint;
+  const preference = degradation !== "auto" ? degradation
+    : firefox ? (effectiveHint === "motion" ? "maintain-framerate" : "maintain-resolution") : null;
   try {
     const share = (audio) => room.localParticipant.setScreenShareEnabled(true, {
       audio,
-      contentHint: hint === "auto" ? (fps > 30 ? "motion" : "detail") : hint,
+      contentHint: effectiveHint,
       resolution: size ? { width: size[0], height: size[1], frameRate: fps } : { frameRate: fps },
       selfBrowserSurface: "exclude",
       surfaceSwitching: "include",
     }, {
-      videoCodec: "h264",
+      videoCodec: firefox ? "vp8" : "h264",
       // One full-resolution layer: text stays sharp for every viewer.
       simulcast: false,
       screenShareEncoding: { maxBitrate: shareBitrate(height, fps), maxFramerate: fps },
-      ...(degradation === "auto" ? {} : { degradationPreference: degradation }),
+      ...(preference ? { degradationPreference: preference } : {}),
     });
     let pub;
     let noSound = false;
