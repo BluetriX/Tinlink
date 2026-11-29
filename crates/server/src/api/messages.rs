@@ -745,3 +745,106 @@ mod tests {
         assert!(mentioned_names(&format!("@{}", "a".repeat(33))).is_empty());
     }
 }
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct OwnFile {
+    pub id: Uuid,
+    pub channel_id: Uuid,
+    pub message_id: Option<Uuid>,
+    pub size_bytes: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// Null for direct messages.
+    pub group_name: Option<String>,
+    pub channel_name: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct OwnFiles {
+    /// 0 means no limit.
+    pub quota_bytes: u64,
+    pub used_bytes: u64,
+    /// Newest first.
+    pub files: Vec<OwnFile>,
+    /// The messages the files belong to; encrypted ones carry the names.
+    pub messages: Vec<MessageInfo>,
+}
+
+/// The files the user has uploaded, with their quota.
+pub async fn own_files(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<OwnFiles>> {
+    let files: Vec<OwnFile> = sqlx::query_as(
+        "SELECT a.id, a.channel_id, a.message_id, a.size_bytes, a.created_at,
+                g.name AS group_name, c.name AS channel_name
+         FROM attachments a
+         JOIN channels c ON c.id = a.channel_id
+         LEFT JOIN groups g ON g.id = c.group_id
+         WHERE a.uploader_id = $1 ORDER BY a.created_at DESC",
+    )
+    .bind(user.id)
+    .fetch_all(&state.db)
+    .await?;
+    let mut ids: Vec<Uuid> = files.iter().filter_map(|f| f.message_id).collect();
+    ids.sort();
+    ids.dedup();
+    // Only the uploader can link a file, so these are the user's own messages.
+    let mut messages: Vec<MessageInfo> = sqlx::query_as(
+        "SELECT m.id, m.channel_id, m.author_id, u.display_name AS author_name, m.content, m.encrypted, m.created_at, m.edited_at
+         FROM messages m LEFT JOIN users u ON u.id = m.author_id
+         WHERE m.id = ANY($1) AND m.author_id = $2",
+    )
+    .bind(&ids)
+    .bind(user.id)
+    .fetch_all(&state.db)
+    .await?;
+    attach(&state, &mut messages).await?;
+    Ok(Json(OwnFiles {
+        quota_bytes: state.config.user_quota_bytes,
+        used_bytes: files.iter().map(|f| f.size_bytes.max(0) as u64).sum(),
+        files,
+        messages,
+    }))
+}
+
+/// Deletes one of the user's own files; its message stays without it.
+pub async fn delete_own_file(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(file_id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    let row: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "DELETE FROM attachments WHERE id = $1 AND uploader_id = $2
+         RETURNING channel_id, message_id",
+    )
+    .bind(file_id)
+    .bind(user.id)
+    .fetch_optional(&state.db)
+    .await?;
+    let (channel_id, message_id) = row.ok_or(AppError::NotFound)?;
+    if let Err(err) = tokio::fs::remove_file(crate::files::path(&state, file_id)).await
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(%file_id, error = %err, "cannot remove deleted file");
+    }
+    // Tell everyone who sees the message that the file is gone.
+    if let Some(message_id) = message_id
+        && let Ok(access) = chat_access(&state.db, channel_id, user.id).await
+    {
+        let message: Option<MessageInfo> = sqlx::query_as(
+            "SELECT m.id, m.channel_id, m.author_id, u.display_name AS author_name, m.content, m.encrypted, m.created_at, m.edited_at
+             FROM messages m LEFT JOIN users u ON u.id = m.author_id WHERE m.id = $1",
+        )
+        .bind(message_id)
+        .fetch_optional(&state.db)
+        .await?;
+        if let Some(mut message) = message {
+            attach(&state, std::slice::from_mut(&mut message)).await?;
+            state.events.chat(
+                EventKind::MessageUpdated,
+                access.group_id,
+                channel_id,
+                &message,
+            );
+        }
+    }
+    Ok(StatusCode::NO_CONTENT)
+}

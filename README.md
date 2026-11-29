@@ -201,6 +201,10 @@ Uploaded files are stored in `TINLINK_FILES_DIR` (default `/data/files`, limit
 `TINLINK_MAX_UPLOAD_MB`, default 25). Messages carry signed download URLs valid for
 about a day; images and a few media types are shown inline, everything else is
 served as a download. Uploads never attached to a message are removed after an hour.
+Each user may keep `TINLINK_USER_QUOTA_MB` (default 1024, 0 = no limit) of files in
+total. `GET /api/users/me/files` lists one's own uploads with quota and usage (plus
+their messages, whose encrypted bodies carry the file names); `DELETE
+/api/users/me/files/{id}` deletes one and leaves its message without it.
 
 Messages carry `mentions`: the ids of group members mentioned with `@name` who can
 see the channel (recomputed on edit). The channel list includes the caller's read

@@ -217,3 +217,107 @@ async fn info_exposes_source_url(db: PgPool) {
     assert_eq!(res.body["source_url"], "https://example.org/tinlink");
     assert_eq!(res.body["name"], "Tinlink");
 }
+
+#[sqlx::test(migrator = "tinlink_server::MIGRATOR")]
+async fn quota_listing_and_deleting_own_files(db: PgPool) {
+    let mut config = common::config();
+    config.user_quota_bytes = 1000;
+    let app = TestApp::with_config(db, config);
+    let (owner, _) = app.register("owner").await;
+    let (alice, _) = app.register("alice").await;
+    let group = app.create_group(&owner, "G").await;
+    app.invite_and_join(&owner, &group, &alice).await;
+    let general = app.channel_id(&owner, &group, "general").await.unwrap();
+
+    let up = app
+        .upload(
+            &general,
+            &alice,
+            "a.bin",
+            "application/octet-stream",
+            &[1u8; 600],
+        )
+        .await;
+    assert_eq!(up.status, StatusCode::CREATED);
+    let id = up.body["id"].as_str().unwrap().to_owned();
+    let res = app
+        .post(
+            &format!("/api/channels/{general}/messages"),
+            &alice,
+            json!({"content": "file", "attachment_ids": [id]}),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::CREATED);
+    let message_id = res.body["id"].as_str().unwrap().to_owned();
+
+    // 600 of 1000 bytes used: 500 more do not fit, 400 do.
+    let res = app
+        .upload(
+            &general,
+            &alice,
+            "b.bin",
+            "application/octet-stream",
+            &[2u8; 500],
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert!(res.body.to_string().contains("storage"), "{:?}", res.body);
+    // Other users have their own quota.
+    let res = app
+        .upload(
+            &general,
+            &owner,
+            "c.bin",
+            "application/octet-stream",
+            &[3u8; 500],
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::CREATED);
+
+    let list = app.get("/api/users/me/files", &alice).await;
+    assert_eq!(list.status, StatusCode::OK);
+    assert_eq!(list.body["quota_bytes"], 1000);
+    assert_eq!(list.body["used_bytes"], 600);
+    assert_eq!(list.body["files"].as_array().unwrap().len(), 1);
+    assert_eq!(list.body["files"][0]["id"], id.as_str());
+    assert_eq!(list.body["files"][0]["message_id"], message_id.as_str());
+    assert_eq!(list.body["messages"][0]["id"], message_id.as_str());
+
+    // Only the uploader can delete a file.
+    let res = app
+        .delete(&format!("/api/users/me/files/{id}"), &owner)
+        .await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+    let res = app
+        .delete(&format!("/api/users/me/files/{id}"), &alice)
+        .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT);
+    assert!(!app.state.config.files_dir.join(&id).exists());
+
+    let list = app.get("/api/users/me/files", &alice).await;
+    assert_eq!(list.body["used_bytes"], 0);
+    // The message stays, without the file.
+    let history = app
+        .get(&format!("/api/channels/{general}/messages"), &alice)
+        .await;
+    let msg = history
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == message_id.as_str())
+        .unwrap();
+    assert_eq!(msg["content"], "file");
+    assert_eq!(msg["attachments"].as_array().unwrap().len(), 0);
+
+    let res = app
+        .upload(
+            &general,
+            &alice,
+            "b.bin",
+            "application/octet-stream",
+            &[2u8; 500],
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::CREATED);
+}

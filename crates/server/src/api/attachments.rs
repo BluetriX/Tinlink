@@ -83,6 +83,17 @@ fn signed_url(state: &AppState, id: Uuid) -> String {
     format!("/api/files/{id}?exp={exp}&sig={sig}")
 }
 
+/// Bytes of all files a user has uploaded and not deleted.
+pub async fn used_bytes(state: &AppState, user_id: Uuid) -> AppResult<u64> {
+    let used: Option<i64> = sqlx::query_scalar(
+        "SELECT SUM(size_bytes)::BIGINT FROM attachments WHERE uploader_id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(used.unwrap_or(0).max(0) as u64)
+}
+
 /// Loads attachments of the given messages with fresh download URLs.
 pub async fn for_messages(
     state: &AppState,
@@ -146,6 +157,33 @@ pub async fn upload(
             None => return Err(AppError::bad_request("multipart field 'file' is missing")),
         }
     };
+    // Upload size: the per-file limit, or what is left of the user's quota.
+    let quota = state.config.user_quota_bytes;
+    let mut limit = state.config.max_upload_bytes as u64;
+    let mut quota_bound = false;
+    if quota > 0 {
+        let left = quota.saturating_sub(used_bytes(&state, user.id).await?);
+        if left < limit {
+            limit = left;
+            quota_bound = true;
+        }
+    }
+    let too_large = || {
+        if quota_bound {
+            AppError::bad_request(format!(
+                "your storage of {} MB is full; delete files under Profile > My files",
+                quota / 1024 / 1024
+            ))
+        } else {
+            AppError::bad_request(format!(
+                "file is larger than {} MB",
+                state.config.max_upload_bytes / 1024 / 1024
+            ))
+        }
+    };
+    if limit == 0 {
+        return Err(too_large());
+    }
     let filename = sanitize_filename(field.file_name());
     let content_type = sanitize_content_type(field.content_type());
 
@@ -165,11 +203,8 @@ pub async fn upload(
             .map_err(|e| AppError::bad_request(e.to_string()))?
         {
             size += chunk.len();
-            if size > state.config.max_upload_bytes {
-                return Err(AppError::bad_request(format!(
-                    "file is larger than {} MB",
-                    state.config.max_upload_bytes / 1024 / 1024
-                )));
+            if size as u64 > limit {
+                return Err(too_large());
             }
             file.write_all(&chunk).await.map_err(anyhow::Error::from)?;
         }

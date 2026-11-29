@@ -1811,3 +1811,44 @@ body.resizing {
 .screen.zoomed .zoom-bar {
   opacity: 1;
 }
+
+/* My files */
+progress.quota {
+  width: 100%;
+  height: 8px;
+}
+
+ul.own-files {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+dialog:has(ul.own-files) {
+  width: min(560px, 90vw);
+}
+
+ul.own-files li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+ul.own-files li .own-file-name {
+  grid-column: 1;
+}
+
+ul.own-files li .hint {
+  grid-column: 1;
+  margin: 0;
+}
+
+ul.own-files li button.small {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}

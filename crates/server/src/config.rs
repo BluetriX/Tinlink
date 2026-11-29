@@ -19,6 +19,8 @@ pub struct Config {
     /// Directory for uploaded files.
     pub files_dir: PathBuf,
     pub max_upload_bytes: usize,
+    /// Total size of the files one user may keep; 0 means no limit.
+    pub user_quota_bytes: u64,
     /// Where users can get the source code of this server (AGPL section 13).
     pub source_url: String,
     /// Static files of the web client, served at `/` when the directory exists.
@@ -62,6 +64,13 @@ impl Config {
                 .transpose()
                 .context("TINLINK_MAX_UPLOAD_MB must be a number")?
                 .unwrap_or(25)
+                * 1024
+                * 1024,
+            user_quota_bytes: optional("TINLINK_USER_QUOTA_MB")
+                .map(|v| v.parse::<u64>())
+                .transpose()
+                .context("TINLINK_USER_QUOTA_MB must be a number")?
+                .unwrap_or(1024)
                 * 1024
                 * 1024,
             source_url: optional("TINLINK_SOURCE_URL")

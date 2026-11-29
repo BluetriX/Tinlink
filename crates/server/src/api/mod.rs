@@ -27,6 +27,11 @@ pub fn router() -> Router<AppState> {
         .route("/users/me/avatar", put(images::set_avatar))
         .route("/images/{id}", get(images::get))
         .route("/users/me/password", put(auth::change_password))
+        .route("/users/me/files", get(messages::own_files))
+        .route(
+            "/users/me/files/{file_id}",
+            delete(messages::delete_own_file),
+        )
         .route("/users/me/identity", put(keys::set_identity))
         .route("/users/me/identity-backup", get(keys::identity_backup))
         .route("/users/{user_id}/keys", get(keys::user_keys))

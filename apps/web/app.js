@@ -329,6 +329,7 @@ $("me").addEventListener("click", async () => {
   removeButton.onclick = () => run(() => setAvatar(null));
   let wantsPassword = false;
   let wantsEncryption = false;
+  let wantsFiles = false;
   const values = await ask({
     title: "Your profile",
     text: el("div", {},
@@ -350,6 +351,14 @@ $("me").addEventListener("click", async () => {
           },
         })),
       el("button", {
+        type: "button", class: "link", textContent: "My files…",
+        onclick: () => {
+          wantsFiles = true;
+          $("dialog-cancel").click();
+        },
+      }),
+      el("br"),
+      el("button", {
         type: "button", class: "link", textContent: "Change password…",
         onclick: () => {
           wantsPassword = true;
@@ -366,11 +375,82 @@ $("me").addEventListener("click", async () => {
   });
   if (values) setStatus("Profile saved");
   if (wantsPassword) changePassword();
+  if (wantsFiles) showOwnFiles();
   if (wantsEncryption) {
     if (state.keyring?.approved) approvePendingDevices({ explicit: true });
     else approveThisBrowser();
   }
 });
+
+/** Lists the user's uploads with their storage quota; each can be deleted. */
+async function showOwnFiles() {
+  const data = await run(() => api("GET", "/users/me/files"));
+  if (!data) return;
+  const messages = new Map();
+  for (const m of data.messages) messages.set(m.id, await openMessage(m));
+  let used = data.used_bytes;
+  const usage = el("p", { class: "hint" });
+  const meter = el("progress", { class: "quota", max: data.quota_bytes || 1 });
+  const showUsage = () => {
+    usage.textContent = data.quota_bytes
+      ? `${formatSize(used)} of ${formatSize(data.quota_bytes)} used`
+      : `${formatSize(used)} used`;
+    meter.value = used;
+    meter.hidden = !data.quota_bytes;
+  };
+  showUsage();
+  const where = (f) => {
+    if (!f.group_name) {
+      const dm = state.dms.find((d) => d.id === f.channel_id);
+      return dm ? `DM with ${dm.user.display_name || dm.user.name}` : "Direct message";
+    }
+    return `${f.group_name} › #${f.channel_name || "?"}`;
+  };
+  const rows = data.files.map((f) => {
+    const m = f.message_id ? messages.get(f.message_id) : null;
+    const a = m?.attachments?.find((x) => x.id === f.id);
+    const name = a?.filename && a.filename !== "encrypted" ? a.filename : m?.locked ? "(encrypted, key missing)" : "(not sent)";
+    const open = a && (a.key
+      ? el("button", {
+        type: "button", class: "link", textContent: name,
+        onclick: () => run(async () => el("a", { href: await decryptedUrl(a), download: a.filename }).click()),
+      })
+      : el("a", { href: a.url, download: a.filename, textContent: name }));
+    const remove = el("button", { type: "button", class: "small", textContent: "Delete" });
+    const row = el("li", {},
+      el("div", { class: "own-file-name ellipsis" }, open || name),
+      el("div", { class: "hint" },
+        `${formatSize(f.size_bytes)} · ${new Date(f.created_at).toLocaleString()} · ${where(f)}`),
+      remove);
+    let armed = false;
+    remove.onclick = () => {
+      if (!armed) {
+        armed = true;
+        remove.textContent = "Really delete?";
+        remove.classList.add("danger");
+        return;
+      }
+      run(async () => {
+        await api("DELETE", `/users/me/files/${f.id}`);
+        used -= f.size_bytes;
+        showUsage();
+        row.remove();
+        if (!list.children.length) list.replaceWith(empty);
+      });
+    };
+    return row;
+  });
+  const empty = el("p", { class: "hint", textContent: "You have not uploaded any files." });
+  const list = el("ul", { class: "own-files" }, ...rows);
+  await ask({
+    title: "My files",
+    text: el("div", {}, usage, meter,
+      el("p", { class: "hint", textContent: "Deleting a file removes it from its message for everyone." }),
+      rows.length ? list : empty),
+    ok: "Close",
+    cancel: false,
+  });
+}
 
 async function changePassword() {
   await ask({
