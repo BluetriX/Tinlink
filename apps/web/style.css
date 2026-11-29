@@ -1999,6 +1999,60 @@ ul.own-files li button.small {
   .attachment img {
     max-width: 100%;
   }
+
+  /* Short box that grows while typing; the keyboard needs the room. */
+  #message-input {
+    min-height: 2.6em;
+    max-height: 30vh;
+  }
+  #input-resizer {
+    display: none;
+  }
+
+  #format-bar button {
+    min-width: 36px;
+    line-height: 28px;
+    font-size: 14px;
+  }
+
+  /* Status line below the header instead of over its buttons. */
+  #status {
+    top: 52px;
+    right: 8px;
+    max-width: calc(100vw - 16px);
+    z-index: 50;
+    box-shadow: 0 1px 6px rgb(0 0 0 / 20%);
+  }
+
+  #dialog {
+    width: calc(100vw - 24px);
+    max-width: 480px;
+  }
+}
+
+/* Touch screens: a tap on a message selects it and shows its actions. */
+@media (hover: none) {
+  .message:hover .meta .actions {
+    visibility: hidden;
+  }
+  .message.selected {
+    background: var(--panel-2);
+    border-radius: 6px;
+  }
+  .message.selected .meta .actions {
+    visibility: visible;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 4px 0 2px;
+  }
+  .message.selected .meta .actions button {
+    padding: 6px 12px;
+    font-size: 14px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--fg);
+  }
 }
 
 @media (max-width: 720px) and (prefers-reduced-motion: reduce) {

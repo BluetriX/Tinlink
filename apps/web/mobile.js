@@ -122,3 +122,57 @@ function syncPlaceholder() {
 }
 narrow.addEventListener("change", syncPlaceholder);
 syncPlaceholder();
+
+// ---------------------------------------------------- touch: message actions
+
+// Without hover, a tap on a message shows its actions (React, Reply, ...).
+const touch = window.matchMedia("(hover: none)");
+$("messages").addEventListener("click", (ev) => {
+  if (!touch.matches) return;
+  const message = ev.target.closest(".message");
+  const previous = $("messages").querySelector(".message.selected");
+  // Links, images, spoilers, reactions and the action buttons keep their own tap.
+  if (ev.target.closest("a, button, img, video, input, .spoiler, .spoiler-block, .reply-quote")) {
+    if (ev.target.closest(".actions")) previous?.classList.remove("selected");
+    return;
+  }
+  if (window.getSelection()?.toString()) return;
+  previous?.classList.remove("selected");
+  if (message && message !== previous) {
+    message.classList.add("selected");
+    message.scrollIntoView({ block: "nearest" });
+  }
+});
+
+// ------------------------------------------------------ touch: swipe drawers
+
+// Swipe right opens groups and channels, swipe left the member list; the
+// opposite swipe closes an open drawer.
+let swipe = null;
+document.addEventListener("touchstart", (ev) => {
+  if (!narrow.matches || ev.touches.length !== 1) { swipe = null; return; }
+  const t = ev.touches[0];
+  // Leave sideways scrolling of code blocks, screens and the composer alone.
+  if (ev.target.closest("pre, .screen, video, textarea, input, select, dialog, .resizer")) { swipe = null; return; }
+  swipe = { x: t.clientX, y: t.clientY, at: Date.now() };
+}, { passive: true });
+
+document.addEventListener("touchend", (ev) => {
+  if (!swipe || main.hidden) return;
+  const t = ev.changedTouches[0];
+  const dx = t.clientX - swipe.x;
+  const dy = t.clientY - swipe.y;
+  const quick = Date.now() - swipe.at < 600;
+  swipe = null;
+  if (!quick || Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+  const navOpen = main.classList.contains("nav-open");
+  const membersOpen = main.classList.contains("members-open");
+  if (dx > 0) {
+    if (membersOpen) closeDrawers();
+    else if (!navOpen) openDrawer("nav-open");
+  } else if (navOpen) {
+    closeDrawers();
+  } else if (!membersOpen && !$("member-panel").hidden) {
+    openDrawer("members-open");
+  }
+}, { passive: true });

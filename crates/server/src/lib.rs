@@ -46,6 +46,12 @@ pub fn router(state: AppState) -> Router {
                 header::CONTENT_SECURITY_POLICY,
                 HeaderValue::from_static(WEB_CSP),
             ))
+            // Revalidate on every load (cheap with ETag/304), so a browser
+            // never mixes a cached index.html with newer scripts or styles.
+            .layer(SetResponseHeaderLayer::overriding(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-cache"),
+            ))
             .layer(SetResponseHeaderLayer::overriding(
                 header::X_CONTENT_TYPE_OPTIONS,
                 HeaderValue::from_static("nosniff"),
