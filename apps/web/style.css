@@ -1484,10 +1484,36 @@ button.danger {
 }
 
 .message .text pre.codeblock {
+  position: relative;
   margin: 4px 0;
   padding: 6px 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.message .text pre.codeblock .code-copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 8px;
+  font: 12px system-ui, sans-serif;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.message .text pre.codeblock:hover .code-copy,
+.message .text pre.codeblock .code-copy:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .message .text pre.codeblock .code-copy { opacity: 1; }
 }
 
 .message .text pre.codeblock code {

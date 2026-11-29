@@ -15,10 +15,10 @@ use crate::error::{AppError, AppResult};
 use crate::events::EventKind;
 use crate::state::AppState;
 
-const MAX_MESSAGE_LEN: usize = 4000;
-/// Base64 of an envelope with 4000 characters of up to 4 UTF-8 bytes each,
-/// JSON escaping and the envelope's own bytes.
-const MAX_ENCRYPTED_LEN: usize = 24_000;
+const MAX_MESSAGE_LEN: usize = 20_000;
+/// Base64 of an envelope with 20000 characters of up to 4 UTF-8 bytes each,
+/// JSON escaping, a reply quote and the envelope's own bytes.
+const MAX_ENCRYPTED_LEN: usize = 120_000;
 const MAX_MENTIONS: usize = 50;
 const DEFAULT_PAGE: i64 = 50;
 const MAX_PAGE: i64 = 100;

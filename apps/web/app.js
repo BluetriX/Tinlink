@@ -173,7 +173,7 @@ function ask({ title, fields = [], text, ok = "OK", cancel = true, extra, submit
       } else if (f.type === "checkbox") {
         input = el("input", { type: "checkbox", checked: !!f.value });
       } else if (f.type === "textarea") {
-        input = el("textarea", { rows: 4, value: f.value || "", maxLength: 4000 });
+        input = el("textarea", { rows: 4, value: f.value || "", maxLength: 20000 });
       } else {
         input = el("input", {
           type: f.type || "text", value: f.value || "", placeholder: f.placeholder || "",
@@ -954,6 +954,23 @@ function renderMessage(m) {
       renderReactions(m)));
 }
 
+/** Button that copies a code block's text to the clipboard. */
+function codeCopyButton(text) {
+  const button = el("button", { type: "button", class: "code-copy", textContent: "Copy", title: "Copy code" });
+  button.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Failed";
+    }
+    clearTimeout(button.reset);
+    button.reset = setTimeout(() => { button.textContent = "Copy"; }, 1500);
+  });
+  return button;
+}
+
 /** DOM nodes for formatted message text; links open in a new tab. */
 function renderFormatted(nodes) {
   return nodes.map((n) => {
@@ -963,7 +980,7 @@ function renderFormatted(nodes) {
       case "code":
         return el("code", { textContent: n.text });
       case "codeblock":
-        return el("pre", { class: "codeblock" }, el("code", {},
+        return el("pre", { class: "codeblock" }, codeCopyButton(n.text), el("code", {},
           ...highlightCode(n.text, n.lang).map((t) => (t.type === "plain"
             ? document.createTextNode(t.text) : el("span", { class: `tok-${t.type}`, textContent: t.text })))));
       case "bold":
