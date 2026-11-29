@@ -3697,7 +3697,7 @@ async function init() {
   const saved = settings.load();
   $("server-name").textContent = location.host;
   if (saved.pttKey) $("ptt-key").value = saved.pttKey;
-  document.querySelector(`input[name=mode][value=${saved.mode === "voiceActivation" ? "voiceActivation" : "pushToTalk"}]`).checked = true;
+  document.querySelector(`input[name=mode][value=${saved.mode === "pushToTalk" ? "pushToTalk" : "voiceActivation"}]`).checked = true;
   if (saved.vaThreshold != null) {
     $("va-threshold").value = String(saved.vaThreshold);
     voice.gate.thresholdDb = saved.vaThreshold;
