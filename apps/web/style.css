@@ -984,24 +984,6 @@ input[type="range"] {
   margin: 2px 0 6px;
 }
 
-@media (max-width: 720px) {
-  #main-view,
-  #main-view:has(#member-panel[hidden]) {
-    grid-template-columns: 56px 1fr;
-    grid-template-rows: auto 1fr;
-  }
-  #sidebar {
-    grid-column: 2;
-    max-height: 45vh;
-  }
-  #chat {
-    grid-column: 1 / -1;
-  }
-  #member-panel {
-    display: none;
-  }
-}
-
 /* Direct messages, members, typing */
 
 #dm-entry {
@@ -1851,4 +1833,178 @@ ul.own-files li .hint {
 ul.own-files li button.small {
   grid-column: 2;
   grid-row: 1 / span 2;
+}
+
+/* Phones and narrow windows: the chat fills the screen, groups + channels
+   and the member list slide in as drawers from the left and the right. */
+
+.mobile-only {
+  display: none;
+}
+
+.icon-button {
+  position: relative;
+  flex: none;
+  min-width: 40px;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.nav-pip {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--error);
+}
+
+@media (max-width: 720px) {
+  #main-view,
+  #main-view:has(#member-panel[hidden]) {
+    display: block;
+    position: fixed;
+    inset: 0;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .mobile-only {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #mobile-voice {
+    gap: 4px;
+    flex: none;
+  }
+
+  #mobile-voice[hidden],
+  #main-view:has(#member-panel[hidden]) #members-open {
+    display: none;
+  }
+
+  #chat {
+    height: 100%;
+  }
+
+  #chat > header.bar {
+    padding: 4px 6px;
+    gap: 6px;
+  }
+
+  /* Search takes the whole header while it is open. */
+  #search-input {
+    display: none;
+    width: auto;
+    max-width: none;
+    flex: 1;
+    min-width: 0;
+  }
+  #chat.searching #search-input {
+    display: block;
+  }
+  #chat.searching #channel-name,
+  #chat.searching #mobile-voice,
+  #chat.searching #search-open {
+    display: none;
+  }
+
+  #groups,
+  #sidebar,
+  #member-panel {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    z-index: 40;
+    transition: transform 0.2s ease;
+    box-shadow: 0 0 24px rgb(0 0 0 / 35%);
+  }
+
+  #groups {
+    left: 0;
+    width: 64px;
+    transform: translateX(-100%);
+  }
+
+  #sidebar {
+    left: 64px;
+    width: min(300px, calc(100vw - 104px));
+    transform: translateX(calc(-100% - 64px));
+  }
+
+  #member-panel {
+    right: 0;
+    width: min(280px, calc(100vw - 48px));
+    transform: translateX(100%);
+  }
+
+  #main-view.nav-open #groups,
+  #main-view.nav-open #sidebar,
+  #main-view.members-open #member-panel {
+    transform: none;
+  }
+
+  #sidebar {
+    overflow-y: auto;
+  }
+  #channel-tree {
+    flex: none;
+    overflow-y: visible;
+  }
+  #voice-panel {
+    flex: 1;
+  }
+
+  #drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgb(0 0 0 / 45%);
+  }
+
+  /* Bigger touch targets in the channel list. */
+  .channel .name {
+    min-height: 40px;
+  }
+
+  #messages,
+  #search-results {
+    padding: 6px 10px;
+  }
+
+  #composer {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  #composer #attach {
+    padding: 5px 8px;
+  }
+
+  #composer button[type="submit"] {
+    padding: 5px 10px;
+  }
+
+  /* 16px keeps mobile browsers from zooming into the field. */
+  #message-input,
+  #search-input {
+    font-size: 16px;
+  }
+
+  .attachment img {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 720px) and (prefers-reduced-motion: reduce) {
+  #groups,
+  #sidebar,
+  #member-panel {
+    transition: none;
+  }
 }

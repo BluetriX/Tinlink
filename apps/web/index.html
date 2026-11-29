@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <title>Tinlink</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -150,8 +150,15 @@
 
     <section id="chat">
       <header class="bar">
+        <button id="nav-open" type="button" class="mobile-only icon-button" title="Groups and channels" aria-label="Groups and channels" aria-controls="sidebar">☰<span class="nav-pip" hidden></span></button>
         <strong id="channel-name">Select a channel</strong>
+        <span id="mobile-voice" class="mobile-only" hidden>
+          <button id="mobile-mic" type="button" class="small toggle" title="Mute or unmute your microphone">Mic</button>
+          <button id="mobile-leave" type="button" class="small" title="Leave voice">Leave</button>
+        </span>
+        <button id="search-open" type="button" class="mobile-only icon-button" title="Search" aria-label="Search">⌕</button>
         <input id="search-input" type="search" placeholder="Search this group and DMs" maxlength="200" aria-label="Search messages">
+        <button id="members-open" type="button" class="mobile-only icon-button" title="Members" aria-label="Members" aria-controls="member-panel">👥</button>
       </header>
       <div id="cameras"></div>
       <div id="stage"></div>
@@ -193,6 +200,8 @@
       <div id="pending-files" class="muted"></div>
     </section>
 
+    <div id="drawer-backdrop" hidden></div>
+
     <aside id="member-panel">
       <header class="bar"><strong>Members</strong></header>
       <ul id="member-list"></ul>
@@ -216,5 +225,6 @@
 
   <script src="vendor/livekit-client-2.22.4.umd.js"></script>
   <script type="module" src="app.js"></script>
+  <script type="module" src="mobile.js"></script>
 </body>
 </html>
