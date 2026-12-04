@@ -63,6 +63,9 @@ pub struct ReadState {
     pub notify: Option<String>,
 }
 
+/// Channel id, last message, last read, mention count, notification level.
+type ReadStateRow = (Uuid, Option<Uuid>, Option<Uuid>, i64, Option<String>);
+
 #[derive(Debug, Serialize)]
 pub struct ChannelList {
     pub categories: Vec<CategoryInfo>,
@@ -119,7 +122,7 @@ pub async fn list(
         }
     }
     let visible: Vec<Uuid> = channels.iter().map(|c| c.channel.id).collect();
-    let read_states: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64, Option<String>)> = sqlx::query_as(
+    let read_states: Vec<ReadStateRow> = sqlx::query_as(
         "SELECT c.id,
                 (SELECT m.id FROM messages m WHERE m.channel_id = c.id ORDER BY m.id DESC LIMIT 1),
                 r.last_read_id,
