@@ -1852,6 +1852,24 @@ ul.own-files li button.small {
   line-height: 1;
 }
 
+@media (min-width: 721px) {
+  #notify-button {
+    min-width: 34px;
+    height: 30px;
+    font-size: 15px;
+  }
+}
+
+#notify-button.on {
+  border-color: var(--accent);
+}
+
+.notify-marker {
+  margin-left: 6px;
+  font-size: 11px;
+  opacity: 0.7;
+}
+
 .nav-pip {
   position: absolute;
   top: 3px;
@@ -1909,6 +1927,7 @@ ul.own-files li button.small {
     display: block;
   }
   #chat.searching #channel-name,
+  #chat.searching #notify-button,
   #chat.searching #mobile-voice,
   #chat.searching #search-open {
     display: none;

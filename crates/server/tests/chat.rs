@@ -247,3 +247,71 @@ async fn group_list_shows_unread_and_mentions(db: PgPool) {
     assert_eq!(g["unread"], false);
     assert_eq!(g["mention_count"], 0);
 }
+
+#[sqlx::test(migrator = "tinlink_server::MIGRATOR")]
+async fn notification_level_per_user_and_channel(db: PgPool) {
+    let app = TestApp::new(db);
+    let (owner, owner_id) = app.register("owner").await;
+    let (alice, _) = app.register("alice").await;
+    let (bob, _) = app.register("bob").await;
+    let group = app.create_group(&owner, "G").await;
+    app.invite_and_join(&owner, &group, &alice).await;
+    let general = app.channel_id(&owner, &group, "general").await.unwrap();
+    let notify = format!("/api/channels/{general}/notify");
+
+    // Default: no level stored.
+    let state = app.channels(&alice, &group).await;
+    assert_eq!(channel(&state, &general)["notify"], Value::Null);
+
+    let res = app.put(&notify, &alice, json!({ "level": "all" })).await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT);
+    let state = app.channels(&alice, &group).await;
+    assert_eq!(channel(&state, &general)["notify"], "all");
+    // Only for alice.
+    let state = app.channels(&owner, &group).await;
+    assert_eq!(channel(&state, &general)["notify"], Value::Null);
+
+    app.put(&notify, &alice, json!({ "level": "off" })).await;
+    let state = app.channels(&alice, &group).await;
+    assert_eq!(channel(&state, &general)["notify"], "off");
+
+    // Back to the default.
+    let res = app.put(&notify, &alice, json!({ "level": null })).await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT);
+    let state = app.channels(&alice, &group).await;
+    assert_eq!(channel(&state, &general)["notify"], Value::Null);
+
+    // Unknown levels and outsiders are rejected.
+    let res = app.put(&notify, &alice, json!({ "level": "loud" })).await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    let res = app.put(&notify, &bob, json!({ "level": "all" })).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+
+    // Direct messages carry the level as well.
+    let dm = app
+        .post("/api/dms", &alice, json!({ "user_id": owner_id }))
+        .await;
+    assert!(dm.status.is_success(), "{:?}", dm.body);
+    let dm_id = dm.body["id"].as_str().unwrap().to_owned();
+    app.put(
+        &format!("/api/channels/{dm_id}/notify"),
+        &alice,
+        json!({ "level": "mentions" }),
+    )
+    .await;
+    let list = app.get("/api/dms", &alice).await.body;
+    assert_eq!(list[0]["notify"], "mentions");
+
+    // All of alice's levels in one list.
+    app.put(&notify, &alice, json!({ "level": "all" })).await;
+    let mut all = app.get("/api/users/me/notify", &alice).await.body;
+    let all = all.as_array_mut().unwrap();
+    all.sort_by_key(|n| n["level"].as_str().unwrap().to_owned());
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0], json!({ "channel_id": general, "level": "all" }));
+    assert_eq!(all[1], json!({ "channel_id": dm_id, "level": "mentions" }));
+    assert_eq!(
+        app.get("/api/users/me/notify", &owner).await.body,
+        json!([])
+    );
+}

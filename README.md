@@ -154,6 +154,7 @@ serialized as flag names, e.g. `"VIEW_CHANNEL | SEND_MESSAGES"`.
 | GET, POST | `/channels/{id}/messages` | Chat history (`?before=&limit=`), send |
 | PATCH, DELETE | `/channels/{id}/messages/{msg}` | Edit (author), delete |
 | PUT | `/channels/{id}/read` | Mark read up to `{"message_id"}` (never moves back) |
+| PUT | `/channels/{id}/notify` | Own notification level `{"level": "all" \| "mentions" \| "off" \| null}` (null = default: DMs all, channels mentions); returned as `notify` in channel and DM lists; `GET /users/me/notify` lists all set levels |
 | POST | `/channels/{id}/attachments` | Upload a file (multipart field `file`), then send its id in `attachment_ids` |
 | GET | `/files/{id}?exp=&sig=` | Download via the signed URL included in messages |
 | GET, POST | `/dms` | My direct message channels (other user, read state, `unread_count`), open one with `{"user_id"}` |

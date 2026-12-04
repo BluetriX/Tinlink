@@ -58,6 +58,9 @@ pub struct ReadState {
     pub last_read_id: Option<Uuid>,
     /// Unread messages that mention the caller.
     pub mention_count: i64,
+    /// The caller's notification level ("all", "mentions", "off"), or
+    /// `None` for the default.
+    pub notify: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -116,26 +119,29 @@ pub async fn list(
         }
     }
     let visible: Vec<Uuid> = channels.iter().map(|c| c.channel.id).collect();
-    let read_states: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64)> = sqlx::query_as(
+    let read_states: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64, Option<String>)> = sqlx::query_as(
         "SELECT c.id,
                 (SELECT m.id FROM messages m WHERE m.channel_id = c.id ORDER BY m.id DESC LIMIT 1),
                 r.last_read_id,
                 (SELECT count(*) FROM message_mentions mm JOIN messages m ON m.id = mm.message_id
                  WHERE mm.user_id = $2 AND m.channel_id = c.id
-                   AND (r.last_read_id IS NULL OR m.id > r.last_read_id))
+                   AND (r.last_read_id IS NULL OR m.id > r.last_read_id)),
+                n.level
          FROM unnest($1::uuid[]) AS c(id)
-         LEFT JOIN read_states r ON r.channel_id = c.id AND r.user_id = $2",
+         LEFT JOIN read_states r ON r.channel_id = c.id AND r.user_id = $2
+         LEFT JOIN channel_notify n ON n.channel_id = c.id AND n.user_id = $2",
     )
     .bind(&visible)
     .bind(user.id)
     .fetch_all(&state.db)
     .await?;
-    for (id, last_message_id, last_read_id, mention_count) in read_states {
+    for (id, last_message_id, last_read_id, mention_count, notify) in read_states {
         if let Some(c) = channels.iter_mut().find(|c| c.channel.id == id) {
             c.read_state = Some(ReadState {
                 last_message_id,
                 last_read_id,
                 mention_count,
+                notify,
             });
         }
     }

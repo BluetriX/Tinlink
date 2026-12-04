@@ -3,7 +3,7 @@
 import {
   COMPRESSORS, Gate, MutedSpeechDetector, SpeakingTracker, TypingTracker, can, cameraGrid, cameraSize, highlightRanges, searchTerms, inputName, isUnread,
   mentionCandidates, mentionQuery, shareBitrate,
-  shareSize, sortMembers, typingText, mentionedNames, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions, highlightCode, wrapSelection, zoomAt, clampView,
+  shareSize, sortMembers, typingText, mentionedNames, notifyLevel, shouldNotify, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions, highlightCode, wrapSelection, zoomAt, clampView,
 } from "./logic.js";
 import { createSettings, hasSettings } from "./admin.js";
 import { avatar, chooseAndUpload, imageUrl, initials } from "./images.js";
@@ -97,6 +97,8 @@ const state = {
   view: "group", // "group" or "dms"
   dms: [], // direct message channels from GET /dms
   typing: new TypingTracker(),
+  /** Own notification level per channel id ("all", "mentions", "off"); missing = default. */
+  notify: new Map(),
 };
 
 /** What both sides may do in a direct message channel. */
@@ -481,7 +483,7 @@ async function showMain() {
   $("member-panel").hidden = false;
   openGateway();
   setupEncryption();
-  await Promise.all([loadGroups(), loadDms()]);
+  await Promise.all([loadGroups(), loadDms(), loadNotifySettings()]);
   const saved = settings.load();
   const groupId = state.groups.some((g) => g.id === saved.groupId) ? saved.groupId : state.groups[0]?.id;
   if (groupId) await selectGroup(groupId);
@@ -617,6 +619,7 @@ function renderMembers() {
 function setChannels(list) {
   state.categories = (list?.categories || []).sort((a, b) => a.position - b.position);
   state.channels = (list?.channels || []).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+  for (const ch of state.channels) rememberNotify(ch.id, ch.notify);
   state.voice = list?.voice || [];
   renderTree();
 }
@@ -716,7 +719,8 @@ function channelNodes(ch) {
     el("button", {
       type: "button", class: "name", title: ch.name,
       onclick: () => openChannel(ch),
-    }, channelIcon(ch), el("span", { class: "ellipsis", textContent: `${ch.name}${ch.temporary ? " ⏱" : ""}` })),
+    }, channelIcon(ch), el("span", { class: "ellipsis", textContent: `${ch.name}${ch.temporary ? " ⏱" : ""}` }),
+    notifyMarker(ch.id, false)),
     !active && ch.mention_count ? el("span", { class: "mentions", textContent: String(ch.mention_count) }) : null,
     canJoin ? el("button", {
       type: "button", class: "join", title: "Join voice", textContent: "🔊",
@@ -819,6 +823,7 @@ function openChannel(ch) {
   if (!ch) {
     $("channel-name").textContent = state.view === "dms" ? "No conversation" : state.group ? "No channel" : "Select a channel";
     $("composer").hidden = true;
+    renderNotifyButton();
     renderTyping();
     renderTree();
     return;
@@ -828,6 +833,7 @@ function openChannel(ch) {
     settings.save({ channels: { ...channels, [state.group.id]: ch.id } });
   }
   $("channel-name").textContent = ch.direct ? `@ ${ch.name}` : `# ${ch.name}`;
+  renderNotifyButton();
   renderTyping();
   $("composer").hidden = !can(ch.permissions, "SEND_MESSAGES");
   $("attach").hidden = !can(ch.permissions, "ATTACH_FILES");
@@ -1887,34 +1893,129 @@ function askNotificationPermission() {
   }
 }
 
+/** Shows a notification; `open` runs when it is clicked. */
+function showNotification(title, body, tag, channelId, open) {
+  try {
+    const n = new Notification(title, { body, tag });
+    n.onclick = () => {
+      window.focus();
+      open();
+      n.close();
+    };
+  } catch {
+    // Chrome on Android only allows notifications through a service worker;
+    // a click there comes back as an "open-channel" message (see sw.js).
+    navigator.serviceWorker?.ready
+      .then((reg) => reg.showNotification(title, { body, tag, data: { channelId } }))
+      .catch(() => {});
+  }
+}
+
+/** Opens the channel or conversation a notification was about. */
+async function openNotified(channelId) {
+  const dm = state.dms.find((d) => d.id === channelId);
+  if (dm) {
+    openDm(dm.user.id);
+    return;
+  }
+  const ch = state.channels.find((c) => c.id === channelId);
+  if (ch) {
+    if (state.view !== "group") await selectGroup(ch.group_id);
+    openChannel(state.channels.find((c) => c.id === channelId) || ch);
+    return;
+  }
+  // A channel of another group: open that group; its saved channel follows.
+  const group = state.groups.find((g) => g.id === channelGroups.get(channelId));
+  if (group) selectGroup(group.id);
+}
+
+/** Channel id -> group id, from new messages of groups that are not open. */
+const channelGroups = new Map();
+
 function notifyMention(m) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const ch = state.channels.find((c) => c.id === m.channel_id);
   const dm = state.dms.find((d) => d.id === m.channel_id);
-  if (dm) {
-    const n = new Notification(`${m.author_name || "Someone"} (direct message)`, {
-      body: m.content.slice(0, 200) || "(attachment)",
-      tag: m.id,
-    });
-    n.onclick = () => {
-      window.focus();
-      openDm(dm.user.id);
-      n.close();
-    };
-    return;
-  }
-  const n = new Notification(`${m.author_name || "Someone"}${ch ? ` in #${ch.name}` : ""}`, {
-    body: m.content.slice(0, 200),
-    tag: m.id,
-  });
-  n.onclick = () => {
-    window.focus();
-    const group = state.groups.find((g) => g.id === ch?.group_id);
-    if (ch && state.group?.id === ch.group_id) openChannel(ch);
-    else if (group) selectGroup(group.id);
-    n.close();
-  };
+  const body = (m.content || "").slice(0, 200) || "(attachment)";
+  const title = dm ? `${m.author_name || "Someone"} (direct message)`
+    : `${m.author_name || "Someone"}${ch ? ` in #${ch.name}` : ""}`;
+  showNotification(title, body, m.id, m.channel_id, () => openNotified(m.channel_id));
 }
+
+navigator.serviceWorker?.addEventListener("message", (ev) => {
+  if (ev.data?.type === "open-channel" && ev.data.channelId) openNotified(ev.data.channelId);
+});
+
+if ("serviceWorker" in navigator && "Notification" in window) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+// ------------------------------------------------- notification level
+
+const NOTIFY_LABELS = {
+  all: "All messages",
+  mentions: "Only @mentions",
+  off: "Nothing",
+};
+
+async function loadNotifySettings() {
+  const list = await run(() => api("GET", "/users/me/notify"));
+  for (const n of list || []) state.notify.set(n.channel_id, n.level);
+}
+
+function rememberNotify(channelId, level) {
+  if (level) state.notify.set(channelId, level);
+  else state.notify.delete(channelId);
+}
+
+/** A bell in the channel list when the level differs from the default. */
+function notifyMarker(channelId, direct) {
+  const level = state.notify.get(channelId);
+  if (!level || level === notifyLevel(null, direct)) return null;
+  return el("span", {
+    class: "notify-marker",
+    title: `Notifications: ${NOTIFY_LABELS[level]}`,
+    textContent: level === "off" ? "🔕" : level === "all" ? "🔔" : "@",
+  });
+}
+
+function renderNotifyButton() {
+  const ch = state.channel;
+  const button = $("notify-button");
+  button.hidden = !ch;
+  if (!ch) return;
+  const level = notifyLevel(state.notify.get(ch.id), !!ch.direct);
+  button.textContent = level === "off" ? "🔕" : "🔔";
+  button.classList.toggle("on", level === "all");
+  button.title = `Notifications: ${NOTIFY_LABELS[level]}`;
+}
+
+$("notify-button").addEventListener("click", async () => {
+  const ch = state.channel;
+  if (!ch) return;
+  const direct = !!ch.direct;
+  const current = state.notify.get(ch.id) || "";
+  const fallback = NOTIFY_LABELS[notifyLevel(null, direct)];
+  const values = await ask({
+    title: `Notifications for ${direct ? "@" : "#"}${ch.name}`,
+    text: "Applies to you only, on all your devices. Notifications and the message sound follow this setting.",
+    fields: [{
+      id: "level",
+      label: "Notify me about",
+      value: current,
+      options: [["", `Default (${fallback})`], ["all", NOTIFY_LABELS.all], ["mentions", NOTIFY_LABELS.mentions], ["off", NOTIFY_LABELS.off]],
+    }],
+    ok: "Save",
+    submit: (v) => tryText(async () => {
+      await api("PUT", `/channels/${ch.id}/notify`, { level: v.level || null });
+      rememberNotify(ch.id, v.level || null);
+    }),
+  });
+  if (!values) return;
+  askNotificationPermission();
+  renderNotifyButton();
+  renderTree();
+});
 
 /** Bookkeeping for a new message: unread markers, mention badge, notification. */
 function onMessageCreated(e) {
@@ -1937,13 +2038,14 @@ function onMessageCreated(e) {
       renderTree();
     }
   } else if (!mine) {
+    channelGroups.set(m.channel_id, e.group_id);
     refreshGroups();
   }
   if (open) {
     addMessage(m);
     markRead();
   }
-  if (mentioned && !mine && !(open && watching())) {
+  if (!mine && !(open && watching()) && shouldNotify(state.notify.get(m.channel_id), false, mentioned)) {
     notifyMention(m);
     sounds.play("message");
   }
@@ -1955,6 +2057,7 @@ async function loadDms() {
   const list = await run(() => api("GET", "/dms"));
   if (!list) return;
   state.dms = list;
+  for (const dm of list) rememberNotify(dm.id, dm.notify);
   renderDmButton();
   if (state.view === "dms") renderDmList();
 }
@@ -2013,7 +2116,8 @@ function renderDmList() {
       },
       el("span", { class: `dot${dm.user.online ? " online" : ""}` }),
       avatar(dm.user, "medium"),
-      el("span", { class: "ellipsis", textContent: dm.user.display_name || dm.user.name })),
+      el("span", { class: "ellipsis", textContent: dm.user.display_name || dm.user.name }),
+      notifyMarker(dm.id, true)),
       unread ? el("span", { class: "mentions", textContent: String(dm.unread_count) }) : null);
   }));
 }
@@ -2051,7 +2155,7 @@ function onDirectMessage(m, mine, open) {
     addMessage(m);
     markRead();
   }
-  if (!mine && !(open && watching())) {
+  if (!mine && !(open && watching()) && shouldNotify(state.notify.get(m.channel_id), true, mentionsMe(m))) {
     notifyMention(m);
     sounds.play("message");
   }

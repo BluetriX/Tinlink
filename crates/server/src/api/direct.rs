@@ -30,6 +30,8 @@ pub struct DirectChannel {
     pub last_read_id: Option<Uuid>,
     /// Unread messages from the other participant.
     pub unread_count: i64,
+    /// The caller's notification level, or `None` for the default.
+    pub notify: Option<String>,
 }
 
 type Row = (
@@ -41,6 +43,7 @@ type Row = (
     Option<Uuid>,
     Option<Uuid>,
     i64,
+    Option<String>,
 );
 
 /// The caller's direct message channels; `$2` optionally limits it to one.
@@ -51,16 +54,27 @@ const SELECT: &str = "
            r.last_read_id,
            (SELECT count(*) FROM messages m
             WHERE m.channel_id = d.channel_id AND m.author_id IS DISTINCT FROM $1
-              AND (r.last_read_id IS NULL OR m.id > r.last_read_id))
+              AND (r.last_read_id IS NULL OR m.id > r.last_read_id)),
+           n.level
     FROM direct_channels d
     JOIN users u ON u.id = CASE WHEN d.user_a = $1 THEN d.user_b ELSE d.user_a END
     LEFT JOIN read_states r ON r.channel_id = d.channel_id AND r.user_id = $1
+    LEFT JOIN channel_notify n ON n.channel_id = d.channel_id AND n.user_id = $1
     WHERE (d.user_a = $1 OR d.user_b = $1) AND ($2::uuid IS NULL OR d.channel_id = $2)
     ORDER BY last_message_id DESC NULLS LAST";
 
 fn to_channel(state: &AppState, row: Row) -> DirectChannel {
-    let (id, user_id, name, display_name, avatar_id, last_message_id, last_read_id, unread_count) =
-        row;
+    let (
+        id,
+        user_id,
+        name,
+        display_name,
+        avatar_id,
+        last_message_id,
+        last_read_id,
+        unread_count,
+        notify,
+    ) = row;
     DirectChannel {
         id,
         user: DirectUser {
@@ -73,6 +87,7 @@ fn to_channel(state: &AppState, row: Row) -> DirectChannel {
         last_message_id,
         last_read_id,
         unread_count,
+        notify,
     }
 }
 

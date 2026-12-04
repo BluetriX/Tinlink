@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   CHANNEL_PERMISSIONS, Gate, cameraGrid, cameraSize, MutedSpeechDetector, SpeakingTracker, TypingTracker, can, canEditRole, formatPerms, memberPosition,
   overwriteState, parsePerms, roleColor, setOverwriteState, highlightRanges, searchTerms, inputName, isUnread, mentionCandidates, mentionQuery, shareBitrate,
-  shareSize, sortMembers, typingText, mentionedNames,
+  shareSize, sortMembers, typingText, mentionedNames, notifyLevel, shouldNotify,
 } from "../logic.js";
 
 test("permissions", () => {
@@ -309,4 +309,19 @@ test("zooming into screen shares", async () => {
   assert.deepEqual(zoomAt(v, { x: 0, y: 0 }, 0.1, size), fit);
   assert.deepEqual(clampView({ zoom: 2, x: 50, y: -900 }, size), { zoom: 2, x: 0, y: -400 });
   assert.equal(zoomAt(fit, { x: 0, y: 0 }, 100, size).zoom, MAX_ZOOM);
+});
+
+test("notification levels", () => {
+  assert.equal(notifyLevel(null, false), "mentions");
+  assert.equal(notifyLevel(undefined, true), "all");
+  assert.equal(notifyLevel("off", true), "off");
+  assert.equal(notifyLevel("bogus", false), "mentions");
+  assert.ok(!shouldNotify(null, false, false));
+  assert.ok(shouldNotify(null, false, true));
+  assert.ok(shouldNotify(null, true, false));
+  assert.ok(shouldNotify("all", false, false));
+  assert.ok(!shouldNotify("mentions", true, false));
+  assert.ok(shouldNotify("mentions", true, true));
+  assert.ok(!shouldNotify("off", false, true));
+  assert.ok(!shouldNotify("off", true, true));
 });

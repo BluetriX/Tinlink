@@ -28,6 +28,7 @@ pub fn router() -> Router<AppState> {
         .route("/images/{id}", get(images::get))
         .route("/users/me/password", put(auth::change_password))
         .route("/users/me/files", get(messages::own_files))
+        .route("/users/me/notify", get(messages::notify_settings))
         .route(
             "/users/me/files/{file_id}",
             delete(messages::delete_own_file),
@@ -132,6 +133,7 @@ pub fn router() -> Router<AppState> {
             delete(messages::unreact),
         )
         .route("/channels/{channel_id}/read", put(messages::read))
+        .route("/channels/{channel_id}/notify", put(messages::set_notify))
         .route(
             "/channels/{channel_id}/attachments",
             // Size is enforced while streaming to disk (TINLINK_MAX_UPLOAD_MB).

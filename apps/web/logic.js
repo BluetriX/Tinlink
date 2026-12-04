@@ -641,3 +641,14 @@ export function zoomAt(view, point, factor, size) {
     y: point.y - (point.y - view.y) * ratio,
   }, size);
 }
+
+/** Notification level of a channel: the user's choice or the default. */
+export function notifyLevel(level, direct) {
+  return level === "all" || level === "mentions" || level === "off" ? level : direct ? "all" : "mentions";
+}
+
+/** Whether a new message from someone else gets a notification and sound. */
+export function shouldNotify(level, direct, mentioned) {
+  const effective = notifyLevel(level, direct);
+  return effective === "all" || (effective === "mentions" && mentioned);
+}

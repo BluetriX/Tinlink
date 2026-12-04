@@ -227,6 +227,63 @@ pub async fn read(
 }
 
 #[derive(Debug, Deserialize)]
+pub struct NotifyRequest {
+    /// "all", "mentions", "off", or `None` to go back to the default.
+    pub level: Option<String>,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct NotifySetting {
+    pub channel_id: Uuid,
+    pub level: String,
+}
+
+/// The caller's notification levels in all channels that have one set, so
+/// the client also knows them for groups that are not open.
+pub async fn notify_settings(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Vec<NotifySetting>>> {
+    let rows = sqlx::query_as("SELECT channel_id, level FROM channel_notify WHERE user_id = $1")
+        .bind(user.id)
+        .fetch_all(&state.db)
+        .await?;
+    Ok(Json(rows))
+}
+
+/// Sets when the caller is notified about new messages in a channel.
+pub async fn set_notify(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(channel_id): Path<Uuid>,
+    Json(req): Json<NotifyRequest>,
+) -> AppResult<StatusCode> {
+    chat_access(&state.db, channel_id, user.id).await?;
+    match req.level.as_deref() {
+        None => {
+            sqlx::query("DELETE FROM channel_notify WHERE user_id = $1 AND channel_id = $2")
+                .bind(user.id)
+                .bind(channel_id)
+                .execute(&state.db)
+                .await?;
+        }
+        Some(level @ ("all" | "mentions" | "off")) => {
+            sqlx::query(
+                "INSERT INTO channel_notify (user_id, channel_id, level) VALUES ($1, $2, $3)
+                 ON CONFLICT (user_id, channel_id) DO UPDATE SET level = EXCLUDED.level",
+            )
+            .bind(user.id)
+            .bind(channel_id)
+            .bind(level)
+            .execute(&state.db)
+            .await?;
+        }
+        Some(_) => return Err(AppError::bad_request("level must be all, mentions or off")),
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ListQuery {
     /// Return messages older than this message id.
     pub before: Option<Uuid>,
