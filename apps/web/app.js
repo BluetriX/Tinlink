@@ -2160,7 +2160,8 @@ function onDirectMessage(m, mine, open) {
     addMessage(m);
     markRead();
   }
-  if (!mine && !(open && watching()) && shouldNotify(state.notify.get(m.channel_id), true, mentionsMe(m))) {
+  // A poke notifies through its own popup and sound.
+  if (!mine && !m.poke && !(open && watching()) && shouldNotify(state.notify.get(m.channel_id), true, mentionsMe(m))) {
     notifyMention(m);
     sounds.play("message");
   }
@@ -2238,18 +2239,14 @@ async function pokeUser(userId, prefill = "") {
     ok: "Poke",
     submit: (v) => tryText(async () => {
       const text = v.text.slice(0, POKE_MAX_LEN);
-      let body = {};
-      if (text) {
-        requireApproval();
-        let dm = state.dms.find((d) => d.user.id === userId);
-        if (!dm) {
-          dm = await api("POST", "/dms", { user_id: userId });
-          state.dms = [...state.dms.filter((d) => d.id !== dm.id), dm];
-          if (state.view === "dms") renderDmList();
-        }
-        const sealed = await state.keyring.encrypt(dm.id, { poke: text });
-        body = { content: sealed.content };
+      requireApproval();
+      let dm = state.dms.find((d) => d.user.id === userId);
+      if (!dm) {
+        dm = await api("POST", "/dms", { user_id: userId });
+        state.dms = [...state.dms.filter((d) => d.id !== dm.id), dm];
+        if (state.view === "dms") renderDmList();
       }
+      const body = text ? { content: (await state.keyring.encrypt(dm.id, { poke: text })).content } : {};
       try {
         await api("POST", `/users/${userId}/poke`, body);
       } catch (e) {
@@ -2257,6 +2254,10 @@ async function pokeUser(userId, prefill = "") {
         if (/too many/.test(e.message)) throw new Error("Not so fast, wait a moment before poking again.");
         throw e;
       }
+      // The poke also stays in the conversation; the popup already notified.
+      const note = { text: text ? `👉 Poke: ${text}` : "👉 Poke", poke: true };
+      await api("POST", `/channels/${dm.id}/messages`, { ...(await state.keyring.encrypt(dm.id, note)), mentions: [] })
+        .catch((e) => console.warn("poke message not stored", e));
       setStatus(`Poked ${userName(userId)}`);
     }),
   });
@@ -2288,8 +2289,8 @@ async function onPoke(e) {
   if (pokes.length > 20) pokes.shift();
   renderPokes();
   sounds.play("poke");
-  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
-    showNotification(`${name} poked you`, text || "👉", `poke-${from.id}`, e.channel_id, () => {});
+  if ("Notification" in window && Notification.permission === "granted") {
+    showNotification(`👉 ${name} poked you`, text || "Poke", `poke-${Date.now()}`, e.channel_id, () => openDm(from.id));
   }
 }
 
@@ -2549,6 +2550,7 @@ async function openMessage(m) {
       if (!state.keyring) throw new Error("no keys");
       const body = await state.keyring.decrypt(m.channel_id, m.author_id, m.envelope);
       m.content = typeof body.text === "string" ? body.text : "";
+      m.poke = body.poke === true;
       applyFiles(m, body.files);
       m.reply = validReply(body.reply);
       m.opened = true;
