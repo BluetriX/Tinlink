@@ -30,6 +30,7 @@ export const SOUNDS = [
   { id: "sound-unmuted", label: "Sound on again" },
   { id: "talking-muted", label: "Talking while nobody hears you" },
   { id: "message", label: "Direct message or mention" },
+  { id: "poke", label: "Someone poked you" },
   { id: "role-granted", label: "You got a role" },
   { id: "role-revoked", label: "A role was taken from you" },
   { id: "admin-granted", label: "You became administrator" },

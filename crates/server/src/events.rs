@@ -53,6 +53,10 @@ pub enum EventKind {
     ReactionAdded,
     /// A reaction was removed (`data.id`, `data.message_id`).
     ReactionRemoved,
+    /// Someone poked `user_id`; only that user receives it. `data.from` is
+    /// the sender, `data.content` an optional message encrypted with the
+    /// key of their direct message channel `channel_id`.
+    Poke,
 }
 
 #[derive(Debug, Clone, Serialize)]

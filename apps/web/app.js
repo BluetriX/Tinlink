@@ -612,7 +612,8 @@ function renderMembers() {
     },
     el("span", { class: `dot${m.online ? " online" : ""}` }),
     avatar(m, "medium"),
-    el("span", { class: "ellipsis", textContent: m.display_name || m.name }));
+    el("span", { class: "ellipsis", textContent: m.display_name || m.name }),
+    other && m.online ? pokeButton(m.user_id) : null);
   }));
 }
 
@@ -738,7 +739,8 @@ function channelNodes(ch) {
     },
     el("span", { class: "dot" }),
     avatar(m),
-    el("span", { textContent: memberName(v.user_id) }));
+    el("span", { class: "ellipsis", textContent: memberName(v.user_id) }),
+    v.user_id !== state.session?.user.id ? pokeButton(v.user_id) : null);
   })) : null;
   return [row, list].filter(Boolean);
 }
@@ -823,6 +825,7 @@ function openChannel(ch) {
   if (!ch) {
     $("channel-name").textContent = state.view === "dms" ? "No conversation" : state.group ? "No channel" : "Select a channel";
     $("composer").hidden = true;
+    $("poke-button").hidden = true;
     renderNotifyButton();
     renderTyping();
     renderTree();
@@ -833,6 +836,7 @@ function openChannel(ch) {
     settings.save({ channels: { ...channels, [state.group.id]: ch.id } });
   }
   $("channel-name").textContent = ch.direct ? `@ ${ch.name}` : `# ${ch.name}`;
+  $("poke-button").hidden = !ch.direct;
   renderNotifyButton();
   renderTyping();
   $("composer").hidden = !can(ch.permissions, "SEND_MESSAGES");
@@ -2077,6 +2081,7 @@ function dmChannel(dm) {
   return {
     id: dm.id,
     direct: true,
+    userId: dm.user.id,
     name: dm.user.display_name || dm.user.name,
     permissions: DM_PERMISSIONS,
     last_message_id: dm.last_message_id,
@@ -2200,6 +2205,130 @@ function onUserUpdated(user) {
       replaceMessage(m);
     }
   }
+}
+
+// ------------------------------------------------------------------ pokes
+
+/** Small hand button that pokes a user; used in member and voice lists. */
+function pokeButton(userId) {
+  return el("button", {
+    type: "button", class: "poke", title: "Poke", ariaLabel: "Poke", textContent: "👉",
+    onclick: (ev) => {
+      ev.stopPropagation();
+      pokeUser(userId);
+    },
+  });
+}
+
+function userName(userId) {
+  const dm = state.dms.find((d) => d.user.id === userId);
+  if (dm) return dm.user.display_name || dm.user.name;
+  return state.members.has(userId) ? memberName(userId) : "Someone";
+}
+
+/**
+ * Asks for an optional message and pokes. The message is encrypted with the
+ * key of the conversation with that user, which is opened for it.
+ */
+async function pokeUser(userId, prefill = "") {
+  await ask({
+    title: `Poke ${userName(userId)}`,
+    text: "They get a popup and a sound. A message is optional.",
+    fields: [{ id: "text", label: "Message", value: prefill, placeholder: "e.g. come to voice?" }],
+    ok: "Poke",
+    submit: (v) => tryText(async () => {
+      const text = v.text.slice(0, POKE_MAX_LEN);
+      let body = {};
+      if (text) {
+        requireApproval();
+        let dm = state.dms.find((d) => d.user.id === userId);
+        if (!dm) {
+          dm = await api("POST", "/dms", { user_id: userId });
+          state.dms = [...state.dms.filter((d) => d.id !== dm.id), dm];
+          if (state.view === "dms") renderDmList();
+        }
+        const sealed = await state.keyring.encrypt(dm.id, { poke: text });
+        body = { content: sealed.content };
+      }
+      try {
+        await api("POST", `/users/${userId}/poke`, body);
+      } catch (e) {
+        if (/offline/.test(e.message)) throw new Error(`${userName(userId)} is offline.`);
+        if (/too many/.test(e.message)) throw new Error("Not so fast, wait a moment before poking again.");
+        throw e;
+      }
+      setStatus(`Poked ${userName(userId)}`);
+    }),
+  });
+}
+
+$("poke-button").addEventListener("click", () => {
+  if (state.channel?.userId) pokeUser(state.channel.userId);
+});
+
+const POKE_MAX_LEN = 300;
+/** Pokes waiting in the popup, newest last. */
+const pokes = [];
+
+async function onPoke(e) {
+  const from = e.data?.from;
+  if (!from?.id) return;
+  let text = "";
+  if (e.data.content && e.channel_id) {
+    try {
+      if (!state.keyring) throw new Error("no keys");
+      const body = await state.keyring.decrypt(e.channel_id, from.id, e.data.content);
+      text = typeof body.poke === "string" ? body.poke.slice(0, POKE_MAX_LEN) : "";
+    } catch {
+      text = "(encrypted message, this browser has no key for it yet)";
+    }
+  }
+  const name = from.display_name || from.name;
+  pokes.push({ from, name, text, at: new Date() });
+  if (pokes.length > 20) pokes.shift();
+  renderPokes();
+  sounds.play("poke");
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+    showNotification(`${name} poked you`, text || "👉", `poke-${from.id}`, e.channel_id, () => {});
+  }
+}
+
+/** The popup with every poke since it was last closed. */
+function renderPokes() {
+  let box = $("poke-popup");
+  if (!pokes.length) {
+    box?.close();
+    return;
+  }
+  if (!box) {
+    box = el("dialog", { id: "poke-popup", class: "poke-popup" });
+    box.addEventListener("close", () => {
+      pokes.length = 0;
+      box.remove();
+    });
+    document.body.append(box);
+  }
+  const time = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  box.replaceChildren(
+    el("h2", { textContent: pokes.length > 1 ? `👉 ${pokes.length} pokes` : "👉 Poke" }),
+    el("ul", {}, ...pokes.map((p) => el("li", {},
+      avatar(p.from, "medium"),
+      el("div", { class: "poke-text" },
+        el("div", {}, el("strong", { textContent: p.name }), " poked you ", el("span", { class: "muted", textContent: time(p.at) })),
+        p.text ? el("div", { class: "poke-message", textContent: p.text }) : null),
+      el("div", { class: "poke-actions" },
+        el("button", {
+          type: "button", class: "small", textContent: "Message",
+          onclick: () => { box.close(); openDm(p.from.id); },
+        }),
+        el("button", {
+          type: "button", class: "small", textContent: "Poke back",
+          onclick: () => { box.close(); pokeUser(p.from.id); },
+        }))))),
+    el("div", { class: "row end" },
+      el("button", { type: "button", textContent: "OK", onclick: () => box.close() })));
+  if (!box.open) box.showModal();
+  box.querySelector(".row.end button").focus();
 }
 
 // ----------------------------------------------------------------- typing
@@ -2356,6 +2485,9 @@ function onGatewayEvent(e) {
       break;
     case "keys_changed":
       onKeysChanged(e.user_id);
+      break;
+    case "poke":
+      onPoke(e);
       break;
     case "channel_keys_added":
       onChannelKeysAdded(e.channel_id);

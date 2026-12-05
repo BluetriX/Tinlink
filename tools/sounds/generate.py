@@ -214,6 +214,17 @@ def message():
     return tr.lowpass(9000).echo(0.06, 0.2, 0.25)
 
 
+def poke():
+    """Knock knock, then a bright two-note call: someone wants you."""
+    tr = Track(0.75)
+    for t0 in (0.0, 0.1):
+        tr.tone(t0, 0.06, 420, glide_to=140, wave="triangle", gain=1.0, attack=0.001, release=0.05)
+        tr.tone(t0, 0.03, 1800, glide_to=600, wave="pulse", duty=0.25, gain=0.15, attack=0.001, release=0.025)
+    tr.tone(0.24, 0.12, note_freq("C6"), wave="fm", fm_ratio=2.0, fm_index=1.6, gain=0.7, attack=0.002, release=0.1)
+    tr.tone(0.33, 0.3, note_freq("G6"), wave="fm", fm_ratio=2.0, fm_index=1.4, gain=0.65, attack=0.002, release=0.28)
+    return tr.lowpass(8000).echo(0.07, 0.22, 0.25)
+
+
 def talking_muted():
     tr = Track(0.4)
     tr.tone(0.0, 0.13, note_freq("A5"), wave="pulse", duty=0.5, gain=0.6, release=0.06)
@@ -279,6 +290,7 @@ RETRO = {
     "removed": (removed, -5),
     "connection-lost": (connection_lost, -8),
     "message": (message, -8),
+    "poke": (poke, -6),
     "talking-muted": (talking_muted, -13),
     "logged-in": (logged_in, -6),
     "channel-switched": (channel_switched, -7),

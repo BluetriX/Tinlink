@@ -7,6 +7,7 @@ mod groups;
 mod images;
 mod keys;
 mod messages;
+mod poke;
 mod roles;
 mod voice;
 mod webhook;
@@ -36,6 +37,7 @@ pub fn router() -> Router<AppState> {
         .route("/users/me/identity", put(keys::set_identity))
         .route("/users/me/identity-backup", get(keys::identity_backup))
         .route("/users/{user_id}/keys", get(keys::user_keys))
+        .route("/users/{user_id}/poke", post(poke::poke))
         .route("/devices", post(keys::create_device))
         .route("/devices/{device_id}", delete(keys::revoke_device))
         .route(

@@ -6,7 +6,7 @@ use crate::config::Config;
 use crate::events::EventHub;
 use crate::livekit::RoomService;
 use crate::presence::Presence;
-use crate::ratelimit::LoginLimiter;
+use crate::ratelimit::{LoginLimiter, PokeLimiter};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -14,6 +14,7 @@ pub struct AppState {
     pub db: PgPool,
     pub events: EventHub,
     pub login_limiter: Arc<LoginLimiter>,
+    pub poke_limiter: Arc<PokeLimiter>,
     pub presence: Arc<Presence>,
     pub rooms: RoomService,
 }
@@ -26,6 +27,7 @@ impl AppState {
             db,
             events: EventHub::default(),
             login_limiter: Arc::default(),
+            poke_limiter: Arc::default(),
             presence: Arc::default(),
         }
     }

@@ -4,6 +4,7 @@ mod common;
 
 use std::time::Duration;
 
+use axum::http::StatusCode;
 use common::TestApp;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -317,4 +318,70 @@ async fn profile_changes_reach_other_users(db: PgPool) {
     assert_eq!(event["type"], "user_updated");
     assert_eq!(event["user_id"], owner_id.as_str());
     assert_eq!(event["data"]["display_name"], "Boss");
+}
+
+#[sqlx::test(migrator = "tinlink_server::MIGRATOR")]
+async fn pokes_reach_only_the_recipient(db: PgPool) {
+    let app = TestApp::new(db);
+    let addr = app.spawn().await;
+    let (owner, owner_id) = app.register("owner").await;
+    let (alice, alice_id) = app.register("alice").await;
+    let (stranger, _) = app.register("stranger").await;
+    let group = app.create_group(&owner, "G").await;
+    app.invite_and_join(&owner, &group, &alice).await;
+    let poke = |id: &str| format!("/api/users/{id}/poke");
+
+    // Offline recipients cannot be poked.
+    let res = app.post(&poke(&alice_id), &owner, json!({})).await;
+    assert_eq!(res.status, StatusCode::CONFLICT, "{:?}", res.body);
+
+    let mut alice_ws = connect(addr, &alice).await;
+    let mut owner_ws = connect(addr, &owner).await;
+    // Skip presence notices.
+    while next_json(&mut alice_ws).await.is_some() {}
+    while next_json(&mut owner_ws).await.is_some() {}
+
+    let res = app.post(&poke(&alice_id), &owner, json!({})).await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{:?}", res.body);
+    let event = next_json(&mut alice_ws).await.expect("poke");
+    assert_eq!(event["type"], "poke");
+    assert_eq!(event["user_id"], alice_id.as_str());
+    assert_eq!(event["data"]["from"]["id"], owner_id.as_str());
+    assert!(event["data"]["content"].is_null());
+    assert!(
+        next_json(&mut owner_ws).await.is_none(),
+        "sender gets nothing"
+    );
+
+    // Too soon again.
+    let res = app.post(&poke(&alice_id), &owner, json!({})).await;
+    assert_eq!(res.status, StatusCode::TOO_MANY_REQUESTS);
+
+    // A message needs the direct message channel; it travels to alice only.
+    let res = app
+        .post(&poke(&owner_id), &alice, json!({ "content": "sealed" }))
+        .await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    let dm = app
+        .post("/api/dms", &alice, json!({ "user_id": owner_id }))
+        .await;
+    let dm = dm.body["id"].as_str().unwrap().to_owned();
+    let res = app
+        .post(&poke(&owner_id), &alice, json!({ "content": "sealed" }))
+        .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{:?}", res.body);
+    let event = next_json(&mut owner_ws).await.expect("poke");
+    assert_eq!(event["type"], "poke");
+    assert_eq!(event["channel_id"], dm.as_str());
+    assert_eq!(event["data"]["content"], "sealed");
+    assert!(
+        next_json(&mut alice_ws).await.is_none(),
+        "sender gets nothing"
+    );
+
+    // Strangers and oneself: no.
+    let res = app.post(&poke(&alice_id), &stranger, json!({})).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+    let res = app.post(&poke(&alice_id), &alice, json!({})).await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
 }

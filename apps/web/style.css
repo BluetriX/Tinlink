@@ -2081,3 +2081,88 @@ ul.own-files li button.small {
     transition: none;
   }
 }
+
+/* ------------------------------------------------------------- pokes */
+
+#member-list li .poke,
+.voice-users li .poke {
+  margin-left: auto;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+
+#member-list li:hover .poke,
+.voice-users li:hover .poke,
+.poke:focus-visible {
+  opacity: 0.8;
+}
+
+.poke:hover {
+  opacity: 1 !important;
+}
+
+@media (hover: none) {
+  #member-list li .poke,
+  .voice-users li .poke {
+    opacity: 0.6;
+  }
+}
+
+.poke-popup {
+  width: min(420px, 92vw);
+  border-color: var(--link);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--link) 30%, transparent);
+  animation: poke-shake 0.45s ease-in-out;
+}
+
+.poke-popup ul {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.poke-popup li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.poke-popup .poke-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.poke-popup .poke-message {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.poke-popup .poke-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@keyframes poke-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poke-popup {
+    animation: none;
+  }
+}

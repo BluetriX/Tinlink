@@ -186,6 +186,9 @@ async fn should_deliver(
     if matches!(event.kind, EventKind::UserUpdated | EventKind::KeysChanged) {
         return true;
     }
+    if event.kind == EventKind::Poke {
+        return event.user_id == Some(user.id);
+    }
     let Some(group_id) = event.group_id else {
         // Direct message channels: only the two participants.
         return match event.channel_id {
