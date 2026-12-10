@@ -158,7 +158,6 @@ pub fn router() -> Router<AppState> {
             "/channels/{channel_id}/voice/{user_id}/move",
             post(voice::move_member),
         )
-        .route("/voice/token", post(voice::dev_token))
         .route("/livekit/webhook", post(webhook::receive))
 }
 

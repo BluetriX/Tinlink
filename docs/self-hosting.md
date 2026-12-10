@@ -70,7 +70,6 @@ LIVEKIT_NODE_IP=                         # leave empty, see below
 LIVEKIT_API_KEY=...                      # openssl rand -hex 16
 LIVEKIT_API_SECRET=...                   # openssl rand -base64 32
 POSTGRES_PASSWORD=...                    # openssl rand -base64 24
-TINLINK_DEV_INSECURE_TOKENS=false
 TINLINK_OPEN_REGISTRATION=true           # see "Registration" below
 ```
 
@@ -92,11 +91,10 @@ The web client is served at `https://chat.example.org/`; it needs nothing but a
 current browser (Chrome, Edge, Firefox or Safari). Push-to-talk works there only
 while the tab has focus.
 
-In the desktop app enter the server as `chat.example.org` (or
-`https://chat.example.org`). The first account can always be registered; it
-creates a group and invites others with the "Invite" button.
+The first account can always be registered; it creates a group and invites
+others with the "Invite" button.
 
-Release builds of the app only accept valid certificates, so the server must be
+Browsers only accept valid certificates, so the server must be
 reachable under its real DNS name with the Let's Encrypt certificate. Inside your
 own network the router has to resolve that name to the host or support NAT
 loopback ("hairpin"); a FRITZ!Box does both for forwarded ports.

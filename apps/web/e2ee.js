@@ -1,5 +1,5 @@
 // End-to-end encryption formats (docs/e2ee.md), with WebCrypto only.
-// The desktop client uses crates/e2ee; crates/e2ee/tests/vectors.json keeps
+// crates/e2ee is the Rust reference; crates/e2ee/tests/vectors.json keeps
 // both byte-compatible (tests/e2ee.test.js).
 
 const subtle = globalThis.crypto.subtle;

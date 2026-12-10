@@ -12,11 +12,6 @@ async fn main() -> Result<()> {
         .init();
 
     let config = Config::from_env()?;
-    if config.dev_insecure_tokens {
-        tracing::warn!(
-            "TINLINK_DEV_INSECURE_TOKENS is enabled: voice tokens are issued without authentication"
-        );
-    }
     let db = connect_db(&config.database_url).await?;
 
     let listener = tokio::net::TcpListener::bind(config.bind).await?;

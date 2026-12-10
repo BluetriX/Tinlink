@@ -1,12 +1,10 @@
 # End-to-end encryption
 
-Status: the server stores keys; the web and the desktop client set up
-devices, the recovery key and channel keys, and can encrypt voice, webcams
-and screen shares with channel keys (opt-in in the voice settings for now).
-Both clients encrypt every new message. The desktop UI runs the web
-client's `e2ee.js`, `keyring.js` and `logic.js` (copied by its build script)
-and hands only the derived media keys to the Rust core. Attachments are
-encrypted with a key per file that travels in the message.
+Status: the server stores keys; the web client sets up devices, the
+recovery key and channel keys, encrypts every new message and can encrypt
+voice, webcams and screen shares with channel keys (opt-in in the voice
+settings for now). Attachments are encrypted with a key per file that
+travels in the message.
 
 The server stores public keys and wrapped channel keys and decides who may
 fetch them. It never sees a private key, a channel key, a message or a media
@@ -14,9 +12,9 @@ frame in the clear. Clients check every signature themselves, so a hostile
 server can withhold keys or add fake members (visible in the member list),
 but cannot forge keys of existing users.
 
-This document is the contract between the web and the desktop client. Both
-must produce and accept exactly these bytes: `crates/e2ee` (Rust, used by
-the desktop client) and `apps/web/e2ee.js` (WebCrypto only) are both tested
+This document is the contract for every client. Each must produce and
+accept exactly these bytes: `crates/e2ee` (Rust, the reference for future
+native clients) and `apps/web/e2ee.js` (WebCrypto only) are both tested
 against `crates/e2ee/tests/vectors.json`, which also holds a key wrapped by
 the web code that the Rust tests open.
 

@@ -47,7 +47,6 @@ pub fn config() -> Config {
             api_key: "testkey".into(),
             api_secret: LIVEKIT_SECRET.into(),
         },
-        dev_insecure_tokens: false,
         files_dir: std::env::temp_dir().join(format!("tinlink-test-{}", uuid::Uuid::now_v7())),
         max_upload_bytes: 1024 * 1024,
         user_quota_bytes: 0,

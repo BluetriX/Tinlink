@@ -67,40 +67,6 @@ pub async fn channel_token(
     }))
 }
 
-#[derive(Debug, Deserialize)]
-pub struct DevTokenRequest {
-    /// Local user name; becomes `name@domain`.
-    pub name: String,
-    pub room: String,
-}
-
-/// Issues a token without authentication. Only enabled with
-/// `TINLINK_DEV_INSECURE_TOKENS=true`, used by the desktop prototype.
-pub async fn dev_token(
-    State(state): State<AppState>,
-    Json(req): Json<DevTokenRequest>,
-) -> AppResult<Json<VoiceTokenResponse>> {
-    if !state.config.dev_insecure_tokens {
-        return Err(AppError::Forbidden);
-    }
-    let identity = UserId::new(&req.name, &state.config.domain)
-        .map_err(|e| AppError::bad_request(e.to_string()))?;
-    let token = livekit::issue_token(
-        &state.config.livekit,
-        &identity.to_string(),
-        identity.name(),
-        &req.room,
-        Permissions::DEFAULT_EVERYONE,
-    )
-    .map_err(anyhow::Error::from)?;
-    Ok(Json(VoiceTokenResponse {
-        url: state.config.livekit.public_url.clone(),
-        token,
-        identity: identity.to_string(),
-        room: req.room,
-    }))
-}
-
 /// True if `actor` may moderate `target` (strictly higher role, owner wins).
 fn outranks(actor: &Member, target: &Member) -> bool {
     !target.is_owner && actor.highest_position() > target.highest_position()

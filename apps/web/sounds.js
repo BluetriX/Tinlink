@@ -2,8 +2,6 @@
 // packs are made by tools/sounds/generate.py (synthesizer and speech
 // synthesis, no samples). Packs can also come from this computer (a folder
 // of <sound>.wav files, see the `local` option); those never leave it.
-// This file is shared verbatim by the web and the desktop client; CI checks
-// both copies are the same.
 
 /** Built-in packs; a pack may leave sounds out, those come from DEFAULT_PACK. */
 export const PACKS = [

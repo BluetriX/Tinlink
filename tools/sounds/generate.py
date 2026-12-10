@@ -27,7 +27,7 @@ from pathlib import Path
 
 RATE = 44100
 ROOT = Path(__file__).resolve().parents[2]
-TARGETS = [ROOT / "apps/web/sounds", ROOT / "apps/desktop/ui/sounds"]
+TARGETS = [ROOT / "apps/web/sounds"]
 # Harmonics above this are left out, so square waves do not alias into hiss.
 NYQUIST_LIMIT = 9000.0
 

@@ -14,8 +14,6 @@ pub struct Config {
     /// Allow anyone to register. The first account can always be created.
     pub open_registration: bool,
     pub livekit: LiveKitConfig,
-    /// Issue voice tokens without authentication. Development only.
-    pub dev_insecure_tokens: bool,
     /// Directory for uploaded files.
     pub files_dir: PathBuf,
     pub max_upload_bytes: usize,
@@ -54,8 +52,6 @@ impl Config {
                 api_key: required("LIVEKIT_API_KEY")?,
                 api_secret: required("LIVEKIT_API_SECRET")?,
             },
-            dev_insecure_tokens: optional("TINLINK_DEV_INSECURE_TOKENS")
-                .is_some_and(|v| v == "true"),
             files_dir: optional("TINLINK_FILES_DIR")
                 .unwrap_or_else(|| "/data/files".into())
                 .into(),

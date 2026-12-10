@@ -2991,7 +2991,7 @@ class MediaKeyProvider extends (LK?.ExternalE2EEKeyProvider || Object) {
 /** Hands the channel's media keys to the room's key provider, newest last. */
 async function applyMediaKeys(channelId, keyProvider) {
   for (const [epoch, key] of state.keyring.known(channelId).slice(-16)) {
-    // A string key goes through PBKDF2 like in the desktop client's SDK.
+    // A string key goes through PBKDF2 like in the other LiveKit SDKs.
     await keyProvider.setKeyAt(toBase64(await mediaKey(key, channelId)), mediaKeyIndex(epoch));
   }
 }

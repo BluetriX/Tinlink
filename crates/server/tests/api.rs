@@ -744,43 +744,6 @@ async fn voice_tokens_reflect_channel_permissions(db: PgPool) {
         )
         .await;
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
-
-    // The development endpoint is disabled by default.
-    let res = app
-        .request(
-            Method::POST,
-            "/api/voice/token",
-            None,
-            Some(json!({"name": "x", "room": "lobby"})),
-        )
-        .await;
-    assert_eq!(res.status, StatusCode::FORBIDDEN);
-}
-
-#[sqlx::test(migrator = "tinlink_server::MIGRATOR")]
-async fn dev_token_endpoint_when_enabled(db: PgPool) {
-    let mut config = common::config();
-    config.dev_insecure_tokens = true;
-    let app = TestApp::with_config(db, config);
-    let res = app
-        .request(
-            Method::POST,
-            "/api/voice/token",
-            None,
-            Some(json!({"name": "Erik", "room": "lobby"})),
-        )
-        .await;
-    assert_eq!(res.status, StatusCode::OK);
-    assert_eq!(res.body["identity"], "erik@test.local");
-    let res = app
-        .request(
-            Method::POST,
-            "/api/voice/token",
-            None,
-            Some(json!({"name": "bad name", "room": "lobby"})),
-        )
-        .await;
-    assert_eq!(res.status, StatusCode::BAD_REQUEST);
 }
 
 #[sqlx::test(migrator = "tinlink_server::MIGRATOR")]
