@@ -652,3 +652,30 @@ export function shouldNotify(level, direct, mentioned) {
   const effective = notifyLevel(level, direct);
   return effective === "all" || (effective === "mentions" && mentioned);
 }
+
+/** Ways to send a message from the message box; the first is the default. */
+export const SEND_KEYS = [
+  ["ctrlEnter", "Ctrl+Enter sends, Enter adds a line"],
+  ["enter", "Enter sends, Shift+Enter adds a line"],
+  ["shiftEnter", "Shift+Enter sends, Enter adds a line"],
+];
+
+/** Short label of the send key, for the placeholder and the Send button. */
+export function sendKeyLabel(mode) {
+  return { enter: "Enter", shiftEnter: "Shift+Enter" }[mode] || "Ctrl+Enter";
+}
+
+/**
+ * Whether a keydown in the message box sends the message. Ctrl and Cmd
+ * (on a Mac) count the same. Enter while an input method composes text
+ * never sends.
+ */
+export function isSendKey(ev, mode) {
+  if (ev.key !== "Enter" || ev.isComposing || ev.altKey) return false;
+  const ctrl = ev.ctrlKey || ev.metaKey;
+  switch (mode) {
+    case "enter": return !ev.shiftKey && !ctrl;
+    case "shiftEnter": return ev.shiftKey && !ctrl;
+    default: return ctrl && !ev.shiftKey;
+  }
+}

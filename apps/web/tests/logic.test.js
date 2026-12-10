@@ -325,3 +325,20 @@ test("notification levels", () => {
   assert.ok(!shouldNotify("off", false, true));
   assert.ok(!shouldNotify("off", true, true));
 });
+
+test("send key", async () => {
+  const { isSendKey, sendKeyLabel } = await import("../logic.js");
+  const key = (mods = {}) => ({ key: "Enter", ...mods });
+  assert.ok(isSendKey(key({ ctrlKey: true }), undefined));
+  assert.ok(isSendKey(key({ metaKey: true }), "ctrlEnter"));
+  assert.ok(!isSendKey(key(), "ctrlEnter"));
+  assert.ok(isSendKey(key(), "enter"));
+  assert.ok(!isSendKey(key({ shiftKey: true }), "enter"));
+  assert.ok(!isSendKey(key({ ctrlKey: true }), "enter"));
+  assert.ok(isSendKey(key({ shiftKey: true }), "shiftEnter"));
+  assert.ok(!isSendKey(key(), "shiftEnter"));
+  assert.ok(!isSendKey(key({ isComposing: true }), "enter"));
+  assert.ok(!isSendKey({ key: "a" }, "enter"));
+  assert.equal(sendKeyLabel("enter"), "Enter");
+  assert.equal(sendKeyLabel(undefined), "Ctrl+Enter");
+});

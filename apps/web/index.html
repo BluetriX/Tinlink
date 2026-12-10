@@ -139,6 +139,10 @@
         <details id="sound-settings">
           <summary>Sounds</summary>
         </details>
+        <details id="chat-settings">
+          <summary>Chat settings</summary>
+          <label>Sending messages <select id="send-key"></select></label>
+        </details>
       </section>
 
       <footer class="bar">
@@ -195,9 +199,9 @@
             <button type="button" data-wrap="```" title="Code block">{ }</button>
             <button type="button" data-wrap="||" title="Spoiler (select several lines for a spoiler block)">▒</button>
           </div>
-          <textarea id="message-input" rows="1" placeholder="Message (Ctrl+Enter to send)" maxlength="20000"></textarea>
+          <textarea id="message-input" rows="1" placeholder="Message (Ctrl+Enter to send)" data-placeholder="Message (Ctrl+Enter to send)" maxlength="20000"></textarea>
         </div>
-        <button type="submit" title="Send (Ctrl+Enter)">Send</button>
+        <button id="send" type="submit" title="Send (Ctrl+Enter)">Send</button>
       </form>
       <div id="pending-files" class="muted"></div>
     </section>

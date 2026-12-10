@@ -4,6 +4,7 @@ import {
   COMPRESSORS, Gate, MutedSpeechDetector, SpeakingTracker, TypingTracker, can, cameraGrid, cameraSize, highlightRanges, searchTerms, inputName, isUnread,
   mentionCandidates, mentionQuery, shareBitrate,
   shareSize, sortMembers, typingText, mentionedNames, notifyLevel, shouldNotify, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions, highlightCode, wrapSelection, zoomAt, clampView,
+  SEND_KEYS, isSendKey, sendKeyLabel,
 } from "./logic.js";
 import { createSettings, hasSettings } from "./admin.js";
 import { avatar, chooseAndUpload, imageUrl, initials } from "./images.js";
@@ -1686,14 +1687,23 @@ $("message-input").addEventListener("keydown", (ev) => {
     applyFormat(ev.key === "b" ? "**" : "*");
     return;
   }
-  // Enter starts a new line; Ctrl+Enter (Cmd+Enter on a Mac) sends.
-  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+  // The send key is a setting; Enter with other modifiers adds a line.
+  if (isSendKey(ev, settings.load().sendKey)) {
     ev.preventDefault();
     $("composer").requestSubmit();
   } else if (ev.key === "Escape" && state.replyTo) {
     cancelReply();
   }
 });
+
+/** Shows the chosen send key in the message box and on the Send button. */
+function applySendKey(mode) {
+  const label = sendKeyLabel(mode);
+  $("message-input").dataset.placeholder = `Message (${label} to send)`;
+  $("message-input").placeholder = $("message-input").dataset.placeholder;
+  $("send").title = `Send (${label})`;
+  window.dispatchEvent(new Event("tinlink:send-key"));
+}
 
 // ----------------------------------------------------------------- search
 
@@ -4050,6 +4060,13 @@ async function init() {
   if (saved.cameraQuality) $("camera-quality").value = saved.cameraQuality;
   sounds.setSink(saved.outputDevice);
   $("sound-settings").append(sounds.renderSettings(el));
+  $("send-key").replaceChildren(...SEND_KEYS.map(([value, label]) => el("option", { value, textContent: label })));
+  $("send-key").value = saved.sendKey || SEND_KEYS[0][0];
+  applySendKey(saved.sendKey);
+  $("send-key").addEventListener("change", () => {
+    settings.save({ sendKey: $("send-key").value });
+    applySendKey($("send-key").value);
+  });
   showSelfMute();
   $("camera-quality").addEventListener("change", () => settings.save({ cameraQuality: $("camera-quality").value }));
   $("share-resolution").addEventListener("change", () => settings.save({ shareResolution: $("share-resolution").value }));

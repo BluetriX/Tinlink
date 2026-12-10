@@ -116,11 +116,12 @@ syncUnread();
 // ------------------------------------------------------------------ composer
 
 // Phone keyboards have no Ctrl+Enter; the Send button sends.
-const placeholder = $("message-input").placeholder;
 function syncPlaceholder() {
-  $("message-input").placeholder = narrow.matches ? "Message" : placeholder;
+  const input = $("message-input");
+  input.placeholder = narrow.matches ? "Message" : input.dataset.placeholder;
 }
 narrow.addEventListener("change", syncPlaceholder);
+window.addEventListener("tinlink:send-key", syncPlaceholder);
 syncPlaceholder();
 
 // ---------------------------------------------------- touch: message actions
