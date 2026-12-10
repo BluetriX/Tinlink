@@ -6,6 +6,7 @@ mod direct;
 mod groups;
 mod images;
 mod keys;
+mod linkpreview;
 mod messages;
 mod moderation;
 mod poke;
@@ -18,6 +19,8 @@ mod webhook;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, patch, post, put};
+
+pub(crate) use images::sniff as sniff_image;
 
 use crate::auth;
 use crate::state::AppState;
@@ -192,6 +195,7 @@ pub fn router() -> Router<AppState> {
             "/groups/{group_id}/stickers/{sticker_id}",
             delete(stickers::delete),
         )
+        .route("/link-preview", get(linkpreview::preview))
         .route("/livekit/webhook", post(webhook::receive))
 }
 

@@ -362,3 +362,11 @@ test("moderation texts", async () => {
   assert.ok(!timedOut({ timeout_until: null }));
   assert.ok(!timedOut(undefined));
 });
+
+test("preview link", async () => {
+  const { previewLink } = await import("../logic.js");
+  assert.equal(previewLink("look at https://example.org/a, nice"), "https://example.org/a");
+  assert.equal(previewLink("**bold www.example.org**"), "https://www.example.org");
+  assert.equal(previewLink("||https://secret.example.org|| and `https://code.example.org`"), null);
+  assert.equal(previewLink("no link"), null);
+});

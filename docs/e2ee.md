@@ -201,4 +201,5 @@ and `channel_keys_added` (new wrapped keys in a channel).
 Who is in which group and channel, who writes when and how much, who is in
 a voice channel, online status, typing, names, avatars, channel names and
 roles. Mentions are sent as user ids next to the encrypted text so unread
-markers keep working. Message search moves into the clients.
+markers keep working. Message search moves into the clients. Users who turn on link previews let the server fetch
+the first link of the messages they read, so it learns those links.

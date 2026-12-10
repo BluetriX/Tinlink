@@ -4,7 +4,7 @@ import {
   COMPRESSORS, Gate, MutedSpeechDetector, SpeakingTracker, TypingTracker, can, cameraGrid, cameraSize, highlightRanges, searchTerms, inputName, isUnread,
   mentionCandidates, mentionQuery, shareBitrate,
   shareSize, sortMembers, typingText, mentionedNames, notifyLevel, shouldNotify, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions, highlightCode, wrapSelection, zoomAt, clampView,
-  SEND_KEYS, isSendKey, sendKeyLabel, timedOut,
+  SEND_KEYS, isSendKey, sendKeyLabel, timedOut, previewLink,
 } from "./logic.js";
 import { createSettings, hasSettings } from "./admin.js";
 import { avatar, chooseAndUpload, imageUrl, initials } from "./images.js";
@@ -1065,6 +1065,7 @@ function renderMessage(m) {
       m.locked ? el("div", { class: "text muted", textContent: "Encrypted message; its key has not reached this browser yet." })
         : m.content ? el("div", { class: "text" }, ...renderFormatted(formatMessage(m.content))) : null,
       m.sticker ? renderSticker(m.sticker) : null,
+      settings.load().linkPreviews && !m.locked ? renderLinkPreview(previewLink(m.content)) : null,
       ...(m.attachments || []).map(renderAttachment),
       renderReactions(m)));
 }
@@ -1532,6 +1533,43 @@ $("composer").addEventListener("submit", async (ev) => {
     send.disabled = false;
   }
 });
+
+// ------------------------------------------------------------ link previews
+
+/** url → Promise of the preview (or null), for this page load. */
+const previewCache = new Map();
+
+function fetchPreview(url) {
+  if (!previewCache.has(url)) {
+    previewCache.set(url, api("GET", `/link-preview?url=${encodeURIComponent(url)}`).catch(() => {
+      // Rate limits and errors: try again on a later render.
+      setTimeout(() => previewCache.delete(url), 60_000);
+      return null;
+    }));
+  }
+  return previewCache.get(url);
+}
+
+/** A box that fills in with the page's title, text and picture once fetched. */
+function renderLinkPreview(url) {
+  if (!url) return null;
+  const box = el("div", { class: "link-preview", hidden: true });
+  fetchPreview(url).then((p) => {
+    if (!p || (!p.title && !p.description)) return;
+    const list = $("messages");
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+    box.replaceChildren(...[
+      p.image ? el("img", { src: p.image, alt: "", loading: "lazy" }) : null,
+      el("div", { class: "link-preview-text" },
+        p.site_name ? el("div", { class: "muted small", textContent: p.site_name }) : null,
+        p.title ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer nofollow", textContent: p.title }) : null,
+        p.description ? el("div", { class: "muted", textContent: p.description }) : null),
+    ].filter(Boolean));
+    box.hidden = false;
+    if (atBottom) list.scrollTop = list.scrollHeight;
+  });
+  return box;
+}
 
 // ------------------------------------------------------- GIFs and stickers
 
@@ -4318,6 +4356,11 @@ async function init() {
   $("send-key").replaceChildren(...SEND_KEYS.map(([value, label]) => el("option", { value, textContent: label })));
   $("send-key").value = saved.sendKey || SEND_KEYS[0][0];
   applySendKey(saved.sendKey);
+  $("link-previews").checked = !!saved.linkPreviews;
+  $("link-previews").addEventListener("change", () => {
+    settings.save({ linkPreviews: $("link-previews").checked });
+    for (const m of state.messages) replaceMessage(m);
+  });
   $("send-key").addEventListener("change", () => {
     settings.save({ sendKey: $("send-key").value });
     applySendKey($("send-key").value);

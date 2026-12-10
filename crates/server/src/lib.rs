@@ -8,6 +8,7 @@ pub mod error;
 pub mod events;
 pub mod files;
 mod gateway;
+pub mod linkpreview;
 pub mod livekit;
 pub mod presence;
 mod ratelimit;

@@ -731,3 +731,22 @@ export function isSendKey(ev, mode) {
     default: return ctrl && !ev.shiftKey;
   }
 }
+
+/**
+ * The first link of a message worth a preview: not inside a spoiler or
+ * code, so a preview reveals nothing the reader has not opened.
+ */
+export function previewLink(text) {
+  const walk = (nodes) => {
+    for (const n of nodes) {
+      if (n.type === "link") return n.href;
+      if (n.type === "spoiler" || n.type === "code" || n.type === "codeblock") continue;
+      if (n.children) {
+        const found = walk(n.children);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  return walk(formatMessage(text || ""));
+}

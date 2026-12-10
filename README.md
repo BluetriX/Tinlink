@@ -148,6 +148,7 @@ serialized as flag names, e.g. `"VIEW_CHANNEL | SEND_MESSAGES"`.
 | GET | `/search?q=&group_id=&channel_id=&before=&limit=` | Search messages the caller can see (every word as a prefix, newest first); hits add `group_id` and `channel_name` |
 | GET, PATCH | `/users/me/privacy` | `accept_pokes` and the users I blocked; PATCH `{"accept_pokes": false}` turns pokes off |
 | PUT, DELETE | `/users/me/blocks/{user}` | Block or unblock: no pokes, new or further direct messages between the two; clients hide the blocked user's messages |
+| GET | `/link-preview?url=` | Title, description, site name and picture (as a data URL) of a public web page, or null; for clients whose user turned previews on. Only http(s) on ports 80/443 to public addresses, at most 3 redirects, 30 per user and minute, cached for an hour |
 | GET | `/info` | Server version and source code URL |
 | POST | `/channels/{id}/voice-token` | LiveKit token for the channel's voice room |
 | PUT | `/groups/{id}/members/{user}/voice-mute` | Server-side mute `{"muted":true}` (MUTE_MEMBERS) |

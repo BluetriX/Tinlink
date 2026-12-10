@@ -61,7 +61,7 @@ pub fn decode_image_max(data_url: &str, max: usize) -> AppResult<(&'static str, 
     Ok((content_type, data))
 }
 
-fn sniff(data: &[u8]) -> Option<&'static str> {
+pub fn sniff(data: &[u8]) -> Option<&'static str> {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if data.starts_with(&[0xff, 0xd8, 0xff]) {

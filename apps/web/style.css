@@ -2279,3 +2279,35 @@ ul.own-files li button.small {
 .gif-remove:focus-visible {
   display: block;
 }
+
+/* Link previews (opt-in) */
+.link-preview {
+  display: flex;
+  gap: 10px;
+  max-width: 520px;
+  margin-top: 4px;
+  padding: 8px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--panel-2);
+}
+.link-preview img {
+  flex: none;
+  width: 96px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.link-preview-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.9em;
+}
+.link-preview-text a {
+  font-weight: 600;
+}
+.link-preview .small {
+  font-size: 0.85em;
+}
