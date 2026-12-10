@@ -141,7 +141,10 @@
         </details>
         <details id="chat-settings">
           <summary>Chat settings</summary>
-          <label>Sending messages <select id="send-key"></select></label>
+          <label>Send messages with <select id="send-key"></select></label>
+          <label class="inline"><input type="checkbox" id="accept-pokes" checked> Others may poke me</label>
+          <div class="hint">Blocked users (block someone in your direct message with them)</div>
+          <ul id="blocked-users" class="blocked-users"></ul>
         </details>
       </section>
 
@@ -161,6 +164,7 @@
           <button id="mobile-leave" type="button" class="small" title="Leave voice">Leave</button>
         </span>
         <button id="poke-button" type="button" class="icon-button" hidden title="Poke" aria-label="Poke">👉</button>
+        <button id="block-button" type="button" class="small" hidden>Block</button>
         <button id="notify-button" type="button" class="icon-button" hidden title="Notifications" aria-label="Notifications">🔔</button>
         <button id="search-open" type="button" class="mobile-only icon-button" title="Search" aria-label="Search">⌕</button>
         <input id="search-input" type="search" placeholder="Search this group and DMs" maxlength="200" aria-label="Search messages">

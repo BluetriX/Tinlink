@@ -186,7 +186,7 @@ async fn should_deliver(
     if matches!(event.kind, EventKind::UserUpdated | EventKind::KeysChanged) {
         return true;
     }
-    if event.kind == EventKind::Poke {
+    if matches!(event.kind, EventKind::Poke | EventKind::PrivacyUpdated) {
         return event.user_id == Some(user.id);
     }
     let Some(group_id) = event.group_id else {

@@ -8,6 +8,7 @@ mod images;
 mod keys;
 mod messages;
 mod poke;
+mod privacy;
 mod roles;
 mod voice;
 mod webhook;
@@ -157,6 +158,14 @@ pub fn router() -> Router<AppState> {
         .route(
             "/channels/{channel_id}/voice/{user_id}/move",
             post(voice::move_member),
+        )
+        .route(
+            "/users/me/privacy",
+            get(privacy::get).patch(privacy::update),
+        )
+        .route(
+            "/users/me/blocks/{user_id}",
+            put(privacy::block).delete(privacy::unblock),
         )
         .route("/livekit/webhook", post(webhook::receive))
 }

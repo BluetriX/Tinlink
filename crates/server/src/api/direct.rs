@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::api::privacy::blocked_between;
 use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
@@ -147,6 +148,9 @@ pub async fn open(
             .await?;
             if !shares_group {
                 return Err(AppError::NotFound);
+            }
+            if blocked_between(&state.db, user.id, req.user_id).await? {
+                return Err(AppError::Forbidden);
             }
             (StatusCode::CREATED, create(&state, a, b).await?)
         }

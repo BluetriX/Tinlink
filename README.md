@@ -140,6 +140,8 @@ serialized as flag names, e.g. `"VIEW_CHANNEL | SEND_MESSAGES"`.
 | GET | `/files/{id}?exp=&sig=` | Download via the signed URL included in messages |
 | GET, POST | `/dms` | My direct message channels (other user, read state, `unread_count`), open one with `{"user_id"}` |
 | GET | `/search?q=&group_id=&channel_id=&before=&limit=` | Search messages the caller can see (every word as a prefix, newest first); hits add `group_id` and `channel_name` |
+| GET, PATCH | `/users/me/privacy` | `accept_pokes` and the users I blocked; PATCH `{"accept_pokes": false}` turns pokes off |
+| PUT, DELETE | `/users/me/blocks/{user}` | Block or unblock: no pokes, new or further direct messages between the two; clients hide the blocked user's messages |
 | GET | `/info` | Server version and source code URL |
 | POST | `/channels/{id}/voice-token` | LiveKit token for the channel's voice room |
 | PUT | `/groups/{id}/members/{user}/voice-mute` | Server-side mute `{"muted":true}` (MUTE_MEMBERS) |

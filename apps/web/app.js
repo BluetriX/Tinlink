@@ -100,6 +100,12 @@ const state = {
   typing: new TypingTracker(),
   /** Own notification level per channel id ("all", "mentions", "off"); missing = default. */
   notify: new Map(),
+  /** From GET /users/me/privacy: accept_pokes and the users I blocked. */
+  privacy: { accept_pokes: true, blocked: [] },
+  /** Ids of the users I blocked. */
+  blocked: new Set(),
+  /** Messages of blocked users the user chose to show anyway. */
+  revealed: new Set(),
 };
 
 /** What both sides may do in a direct message channel. */
@@ -484,7 +490,7 @@ async function showMain() {
   $("member-panel").hidden = false;
   openGateway();
   setupEncryption();
-  await Promise.all([loadGroups(), loadDms(), loadNotifySettings()]);
+  await Promise.all([loadGroups(), loadDms(), loadNotifySettings(), loadPrivacy()]);
   const saved = settings.load();
   const groupId = state.groups.some((g) => g.id === saved.groupId) ? saved.groupId : state.groups[0]?.id;
   if (groupId) await selectGroup(groupId);
@@ -614,7 +620,7 @@ function renderMembers() {
     el("span", { class: `dot${m.online ? " online" : ""}` }),
     avatar(m, "medium"),
     el("span", { class: "ellipsis", textContent: m.display_name || m.name }),
-    other && m.online ? pokeButton(m.user_id) : null);
+    other && m.online && !state.blocked.has(m.user_id) ? pokeButton(m.user_id) : null);
   }));
 }
 
@@ -827,6 +833,7 @@ function openChannel(ch) {
     $("channel-name").textContent = state.view === "dms" ? "No conversation" : state.group ? "No channel" : "Select a channel";
     $("composer").hidden = true;
     $("poke-button").hidden = true;
+    renderBlockButton();
     renderNotifyButton();
     renderTyping();
     renderTree();
@@ -838,6 +845,7 @@ function openChannel(ch) {
   }
   $("channel-name").textContent = ch.direct ? `@ ${ch.name}` : `# ${ch.name}`;
   $("poke-button").hidden = !ch.direct;
+  renderBlockButton();
   renderNotifyButton();
   renderTyping();
   $("composer").hidden = !can(ch.permissions, "SEND_MESSAGES");
@@ -1031,6 +1039,15 @@ function renderMessage(m) {
     mine ? el("button", { type: "button", textContent: "Edit", onclick: () => editMessage(m) }) : null,
     canDelete ? el("button", { type: "button", textContent: "Delete", onclick: () => deleteMessage(m) }) : null);
   const author = userInfo(m.author_id) || { name: m.author_name || "?" };
+  if (state.blocked.has(m.author_id) && !state.revealed.has(m.id)) {
+    return el("div", { class: "message blocked", dataset: { id: m.id } },
+      el("div", { class: "body" },
+        el("span", { class: "muted", textContent: "Message from a blocked user. " }),
+        el("button", {
+          type: "button", class: "link", textContent: "Show",
+          onclick: () => { state.revealed.add(m.id); replaceMessage(m); },
+        })));
+  }
   return el("div", { class: `message${mentionsMe(m) ? " mention" : ""}`, dataset: { id: m.id } },
     avatar(author, "medium"),
     el("div", { class: "body" },
@@ -2059,7 +2076,8 @@ function onMessageCreated(e) {
     addMessage(m);
     markRead();
   }
-  if (!mine && !(open && watching()) && shouldNotify(state.notify.get(m.channel_id), false, mentioned)) {
+  if (!mine && !state.blocked.has(m.author_id) && !(open && watching())
+    && shouldNotify(state.notify.get(m.channel_id), false, mentioned)) {
     notifyMention(m);
     sounds.play("message");
   }
@@ -2217,6 +2235,66 @@ function onUserUpdated(user) {
     }
   }
 }
+
+// ---------------------------------------------------------------- privacy
+
+async function loadPrivacy() {
+  const privacy = await run(() => api("GET", "/users/me/privacy"));
+  if (privacy) applyPrivacy(privacy);
+}
+
+function applyPrivacy(privacy) {
+  const before = state.blocked;
+  state.privacy = privacy;
+  state.blocked = new Set(privacy.blocked.map((u) => u.id));
+  renderPrivacySettings();
+  renderBlockButton();
+  renderMembers();
+  // Show or hide the messages of users whose block changed.
+  for (const m of state.messages) {
+    if (before.has(m.author_id) !== state.blocked.has(m.author_id)) replaceMessage(m);
+  }
+}
+
+async function setBlocked(userId, blocked) {
+  if (blocked && !await ask({
+    title: `Block ${userName(userId)}?`,
+    text: "Neither of you can poke the other or write direct messages, and their messages are hidden from you. They are not told.",
+    ok: "Block",
+  })) return;
+  const ok = await run(() => api(blocked ? "PUT" : "DELETE", `/users/me/blocks/${userId}`, blocked ? {} : undefined));
+  if (ok !== undefined) loadPrivacy();
+}
+
+/** Block or unblock button in the header of a direct message. */
+function renderBlockButton() {
+  const userId = state.channel?.direct ? state.channel.userId : null;
+  $("block-button").hidden = !userId;
+  if (!userId) return;
+  const blocked = state.blocked.has(userId);
+  $("block-button").textContent = blocked ? "Unblock" : "Block";
+  $("block-button").title = blocked ? "Allow pokes and messages again" : "Block this user";
+  $("composer").classList.toggle("blocked", blocked);
+}
+$("block-button").addEventListener("click", () => {
+  const userId = state.channel?.userId;
+  if (userId) setBlocked(userId, !state.blocked.has(userId));
+});
+
+/** Poke setting and the list of blocked users under Chat settings. */
+function renderPrivacySettings() {
+  $("accept-pokes").checked = state.privacy.accept_pokes;
+  $("blocked-users").replaceChildren(...(state.privacy.blocked.length
+    ? state.privacy.blocked.map((u) => el("li", {},
+      avatar(u, "small"),
+      el("span", { class: "ellipsis", textContent: u.display_name || u.name }),
+      el("button", { type: "button", class: "small", textContent: "Unblock", onclick: () => setBlocked(u.id, false) })))
+    : [el("li", { class: "muted", textContent: "Nobody blocked." })]));
+}
+$("accept-pokes").addEventListener("change", async () => {
+  const privacy = await run(() => api("PATCH", "/users/me/privacy", { accept_pokes: $("accept-pokes").checked }));
+  if (privacy) applyPrivacy(privacy);
+});
 
 // ------------------------------------------------------------------ pokes
 
@@ -2499,6 +2577,9 @@ function onGatewayEvent(e) {
       break;
     case "poke":
       onPoke(e);
+      break;
+    case "privacy_updated":
+      loadPrivacy();
       break;
     case "channel_keys_added":
       onChannelKeysAdded(e.channel_id);

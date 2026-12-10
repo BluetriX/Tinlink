@@ -57,6 +57,9 @@ pub enum EventKind {
     /// the sender, `data.content` an optional message encrypted with the
     /// key of their direct message channel `channel_id`.
     Poke,
+    /// The privacy settings of `user_id` changed (blocks, pokes); only that
+    /// user receives it.
+    PrivacyUpdated,
 }
 
 #[derive(Debug, Clone, Serialize)]

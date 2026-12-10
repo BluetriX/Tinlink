@@ -390,6 +390,9 @@ pub async fn post(
     if !access.perms.contains(Permissions::SEND_MESSAGES) {
         return Err(AppError::Forbidden);
     }
+    if access.group_id.is_none() && direct_blocked(&state, channel_id, user.id).await? {
+        return Err(AppError::Conflict("one of you blocked the other".into()));
+    }
     if req.attachment_ids.len() > MAX_ATTACHMENTS {
         return Err(AppError::bad_request(format!(
             "at most {MAX_ATTACHMENTS} attachments"
@@ -448,6 +451,18 @@ pub async fn post(
         &message,
     );
     Ok((StatusCode::CREATED, Json(message)))
+}
+
+/// Whether the other participant of a direct message channel and `user_id`
+/// have blocked one another.
+async fn direct_blocked(state: &AppState, channel_id: Uuid, user_id: Uuid) -> AppResult<bool> {
+    let (a, b): (Uuid, Uuid) =
+        sqlx::query_as("SELECT user_a, user_b FROM direct_channels WHERE channel_id = $1")
+            .bind(channel_id)
+            .fetch_one(&state.db)
+            .await?;
+    let other = if a == user_id { b } else { a };
+    crate::api::privacy::blocked_between(&state.db, user_id, other).await
 }
 
 pub async fn edit(

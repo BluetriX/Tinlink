@@ -2166,3 +2166,24 @@ ul.own-files li button.small {
     animation: none;
   }
 }
+
+/* Blocked users: collapsed messages, the list under Chat settings. */
+.message.blocked {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-size: 0.9em;
+}
+.blocked-users {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.blocked-users li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+#composer.blocked textarea {
+  opacity: 0.6;
+}

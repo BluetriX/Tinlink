@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::api::privacy::blocked_between;
 use crate::auth::{AuthUser, UserInfo};
 use crate::error::{AppError, AppResult};
 use crate::events::{Event, EventKind};
@@ -68,6 +69,13 @@ pub async fn poke(
                 "open the direct message channel first, its key encrypts the message",
             ));
         }
+    }
+    let accepts: bool = sqlx::query_scalar("SELECT accept_pokes FROM users WHERE id = $1")
+        .bind(target)
+        .fetch_one(&state.db)
+        .await?;
+    if !accepts || blocked_between(&state.db, user.id, target).await? {
+        return Err(AppError::Conflict("this user does not accept pokes".into()));
     }
     if !state.presence.is_online(target) {
         return Err(AppError::Conflict("user is offline".into()));

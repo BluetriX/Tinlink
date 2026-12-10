@@ -655,9 +655,9 @@ export function shouldNotify(level, direct, mentioned) {
 
 /** Ways to send a message from the message box; the first is the default. */
 export const SEND_KEYS = [
-  ["ctrlEnter", "Ctrl+Enter sends, Enter adds a line"],
-  ["enter", "Enter sends, Shift+Enter adds a line"],
-  ["shiftEnter", "Shift+Enter sends, Enter adds a line"],
+  ["ctrlEnter", "Ctrl+Enter"],
+  ["enter", "Enter (Shift+Enter: new line)"],
+  ["shiftEnter", "Shift+Enter"],
 ];
 
 /** Short label of the send key, for the placeholder and the Send button. */

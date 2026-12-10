@@ -385,3 +385,90 @@ async fn pokes_reach_only_the_recipient(db: PgPool) {
     let res = app.post(&poke(&alice_id), &alice, json!({})).await;
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
 }
+
+#[sqlx::test(migrator = "tinlink_server::MIGRATOR")]
+async fn blocks_and_poke_settings(db: PgPool) {
+    let app = TestApp::new(db);
+    let addr = app.spawn().await;
+    let (owner, owner_id) = app.register("owner").await;
+    let (alice, alice_id) = app.register("alice").await;
+    let group = app.create_group(&owner, "G").await;
+    app.invite_and_join(&owner, &group, &alice).await;
+    let mut alice_ws = connect(addr, &alice).await;
+    while next_json(&mut alice_ws).await.is_some() {}
+    let poke = format!("/api/users/{alice_id}/poke");
+
+    // Alice turns pokes off: nobody can poke her, her other tabs hear of it.
+    let res = app
+        .patch(
+            "/api/users/me/privacy",
+            &alice,
+            json!({ "accept_pokes": false }),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    assert_eq!(res.body["accept_pokes"], false);
+    let event = next_json(&mut alice_ws).await.expect("privacy event");
+    assert_eq!(event["type"], "privacy_updated");
+    let res = app.post(&poke, &owner, json!({})).await;
+    assert_eq!(res.status, StatusCode::CONFLICT);
+    app.patch(
+        "/api/users/me/privacy",
+        &alice,
+        json!({ "accept_pokes": true }),
+    )
+    .await;
+    while next_json(&mut alice_ws).await.is_some() {}
+
+    // A block stops pokes and a new conversation, in both directions.
+    let res = app
+        .put(
+            &format!("/api/users/me/blocks/{owner_id}"),
+            &alice,
+            json!({}),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT);
+    let res = app.get("/api/users/me/privacy", &alice).await;
+    assert_eq!(res.body["blocked"][0]["id"], owner_id.as_str());
+    let res = app.post(&poke, &owner, json!({})).await;
+    assert_eq!(res.status, StatusCode::CONFLICT);
+    let res = app
+        .post("/api/dms", &owner, json!({ "user_id": alice_id }))
+        .await;
+    assert_eq!(res.status, StatusCode::FORBIDDEN);
+    let res = app
+        .post("/api/dms", &alice, json!({ "user_id": owner_id }))
+        .await;
+    assert_eq!(res.status, StatusCode::FORBIDDEN);
+
+    // An existing conversation stays readable, but nobody can write.
+    app.delete(&format!("/api/users/me/blocks/{owner_id}"), &alice)
+        .await;
+    let res = app
+        .post("/api/dms", &owner, json!({ "user_id": alice_id }))
+        .await;
+    let dm = res.body["id"].as_str().unwrap().to_owned();
+    app.put(
+        &format!("/api/users/me/blocks/{owner_id}"),
+        &alice,
+        json!({}),
+    )
+    .await;
+    let msgs = format!("/api/channels/{dm}/messages");
+    let res = app.post(&msgs, &owner, json!({ "content": "hi" })).await;
+    assert_eq!(res.status, StatusCode::CONFLICT);
+    let res = app.post(&msgs, &alice, json!({ "content": "hi" })).await;
+    assert_eq!(res.status, StatusCode::CONFLICT);
+    assert_eq!(app.get(&msgs, &owner).await.status, StatusCode::OK);
+
+    // Not oneself.
+    let res = app
+        .put(
+            &format!("/api/users/me/blocks/{alice_id}"),
+            &alice,
+            json!({}),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+}
