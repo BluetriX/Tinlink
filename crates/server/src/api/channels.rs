@@ -383,6 +383,17 @@ pub async fn create(
     state
         .events
         .channel(EventKind::ChannelCreated, group_id, channel.id, &channel);
+    if !own_channel {
+        crate::api::moderation::record(
+            &state.db,
+            group_id,
+            user.id,
+            "channel_created",
+            None,
+            json!({ "channel": channel.name }),
+        )
+        .await;
+    }
     let permissions = member.channel_permissions(&state.db, channel.id).await?;
     Ok((
         StatusCode::CREATED,
@@ -484,10 +495,19 @@ pub async fn delete(
     if !perms.contains(Permissions::MANAGE_CHANNELS) {
         return Err(AppError::Forbidden);
     }
-    sqlx::query("DELETE FROM channels WHERE id = $1")
+    let name: String = sqlx::query_scalar("DELETE FROM channels WHERE id = $1 RETURNING name")
         .bind(channel_id)
-        .execute(&state.db)
+        .fetch_one(&state.db)
         .await?;
+    crate::api::moderation::record(
+        &state.db,
+        member.group_id,
+        user.id,
+        "channel_deleted",
+        None,
+        json!({ "channel": name }),
+    )
+    .await;
     state.events.group(
         EventKind::ChannelDeleted,
         member.group_id,

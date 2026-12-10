@@ -117,6 +117,15 @@ pub async fn create(
     .fetch_one(&state.db)
     .await?;
     state.events.group(EventKind::GroupUpdated, group_id, ());
+    crate::api::moderation::record(
+        &state.db,
+        group_id,
+        user.id,
+        "role_created",
+        None,
+        json!({ "role": row.2, "permissions": perms }),
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(role_info(row))))
 }
 
@@ -141,6 +150,13 @@ async fn load_role(state: &AppState, group_id: Uuid, role_id: Uuid) -> AppResult
         .fetch_optional(&state.db)
         .await?
         .ok_or(AppError::NotFound)
+}
+
+async fn role_name(state: &AppState, role_id: Uuid) -> AppResult<String> {
+    Ok(sqlx::query_scalar("SELECT name FROM roles WHERE id = $1")
+        .bind(role_id)
+        .fetch_one(&state.db)
+        .await?)
 }
 
 async fn role_is_admin(state: &AppState, role_id: Uuid) -> AppResult<bool> {
@@ -185,6 +201,15 @@ pub async fn update(
     .fetch_one(&state.db)
     .await?;
     state.events.group(EventKind::GroupUpdated, group_id, ());
+    crate::api::moderation::record(
+        &state.db,
+        group_id,
+        user.id,
+        "role_updated",
+        None,
+        json!({ "role": row.2, "permissions": from_db(row.5) }),
+    )
+    .await;
     Ok(Json(role_info(row)))
 }
 
@@ -201,10 +226,20 @@ pub async fn delete(
     if load_role(&state, group_id, role_id).await? >= member.highest_position() {
         return Err(AppError::Forbidden);
     }
+    let role = role_name(&state, role_id).await?;
     sqlx::query("DELETE FROM roles WHERE id = $1")
         .bind(role_id)
         .execute(&state.db)
         .await?;
+    crate::api::moderation::record(
+        &state.db,
+        group_id,
+        user.id,
+        "role_deleted",
+        None,
+        json!({ "role": role }),
+    )
+    .await;
     sqlx::query("DELETE FROM overwrites WHERE target_kind = 'role' AND target_id = $1")
         .bind(role_id)
         .execute(&state.db)
@@ -252,6 +287,15 @@ pub async fn assign(
         group_id,
         json!({ "user_id": target, "role_id": role_id, "assigned": true, "admin": admin }),
     );
+    crate::api::moderation::record(
+        &state.db,
+        group_id,
+        user.id,
+        "role_assigned",
+        Some(target),
+        json!({ "role": role_name(&state, role_id).await? }),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -274,5 +318,14 @@ pub async fn unassign(
         group_id,
         json!({ "user_id": target, "role_id": role_id, "assigned": false, "admin": admin }),
     );
+    crate::api::moderation::record(
+        &state.db,
+        group_id,
+        user.id,
+        "role_removed",
+        Some(target),
+        json!({ "role": role_name(&state, role_id).await? }),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }

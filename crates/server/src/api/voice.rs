@@ -114,6 +114,21 @@ pub async fn set_mute(
         .execute(&state.db)
         .await?;
     voice_sync::refresh_group(&state, group_id, Some(target_id)).await?;
+    if target_id != user.id {
+        crate::api::moderation::record(
+            &state.db,
+            group_id,
+            user.id,
+            if req.muted {
+                "member_voice_muted"
+            } else {
+                "member_voice_unmuted"
+            },
+            Some(target_id),
+            serde_json::json!({}),
+        )
+        .await;
+    }
     state.events.publish(crate::events::Event {
         kind: EventKind::VoiceMuteChanged,
         group_id: Some(group_id),
@@ -149,6 +164,17 @@ pub async fn disconnect(
         )
         .await
         .map_err(map_room_error)?;
+    if target_id != user.id {
+        crate::api::moderation::record(
+            &state.db,
+            actor.group_id,
+            user.id,
+            "member_disconnected",
+            Some(target_id),
+            serde_json::json!({ "channel_id": channel_id }),
+        )
+        .await;
+    }
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
@@ -193,6 +219,17 @@ pub async fn move_member(
         )
         .await
         .map_err(map_room_error)?;
+    if target_id != user.id {
+        crate::api::moderation::record(
+            &state.db,
+            actor.group_id,
+            user.id,
+            "member_moved",
+            Some(target_id),
+            serde_json::json!({ "from": channel_id, "to": req.to }),
+        )
+        .await;
+    }
     state.events.publish(crate::events::Event {
         kind: EventKind::VoiceMoved,
         group_id: Some(actor.group_id),

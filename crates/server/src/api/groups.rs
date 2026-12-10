@@ -9,6 +9,7 @@ use tinlink_protocol::Permissions;
 use uuid::Uuid;
 
 use crate::access::{Member, to_db};
+use crate::api::moderation;
 use crate::auth::{AuthUser, random_token};
 use crate::error::{AppError, AppResult};
 use crate::events::EventKind;
@@ -229,6 +230,15 @@ pub async fn update(
     state
         .events
         .group(EventKind::GroupUpdated, group_id, &group);
+    moderation::record(
+        &state.db,
+        group_id,
+        user.id,
+        "group_updated",
+        None,
+        serde_json::json!({ "name": req.name, "user_channel_limit": req.user_channel_limit }),
+    )
+    .await;
     Ok(Json(group))
 }
 
@@ -256,6 +266,9 @@ pub struct MemberInfo {
     pub display_name: String,
     pub avatar_id: Option<Uuid>,
     pub role_ids: Vec<Uuid>,
+    /// Set while the member is in a timeout.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub timeout_until: Option<OffsetDateTime>,
     #[sqlx(skip)]
     pub online: bool,
 }
@@ -268,10 +281,11 @@ pub async fn list_members(
     Member::load(&state.db, group_id, user.id).await?;
     let mut members: Vec<MemberInfo> = sqlx::query_as(
         "SELECT u.id AS user_id, u.name, u.display_name, u.avatar_id,
-                COALESCE(array_agg(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}') AS role_ids
+                COALESCE(array_agg(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}') AS role_ids,
+                CASE WHEN m.timeout_until > now() THEN m.timeout_until END AS timeout_until
          FROM members m JOIN users u ON u.id = m.user_id
          LEFT JOIN member_roles mr ON mr.group_id = m.group_id AND mr.user_id = m.user_id
-         WHERE m.group_id = $1 GROUP BY u.id ORDER BY u.name",
+         WHERE m.group_id = $1 GROUP BY u.id, m.timeout_until ORDER BY u.name",
     )
     .bind(group_id)
     .fetch_all(&state.db)
@@ -306,6 +320,17 @@ pub async fn remove_member(
         .execute(&state.db)
         .await?;
     state.events.member(EventKind::MemberLeft, group_id, target);
+    if target != user.id {
+        moderation::record(
+            &state.db,
+            group_id,
+            user.id,
+            "member_kicked",
+            Some(target),
+            serde_json::json!({}),
+        )
+        .await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -350,6 +375,15 @@ pub async fn create_invite(
     .bind(expires_at)
     .fetch_one(&state.db)
     .await?;
+    moderation::record(
+        &state.db,
+        group_id,
+        user.id,
+        "invite_created",
+        None,
+        serde_json::json!({ "max_uses": req.max_uses, "expires_in_hours": req.expires_in_hours }),
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(invite)))
 }
 
@@ -383,7 +417,7 @@ pub async fn delete_invite(
         .await?
         .require(Permissions::MANAGE_GROUP)?;
     let deleted = sqlx::query("DELETE FROM invites WHERE code = $1 AND group_id = $2")
-        .bind(code)
+        .bind(&code)
         .bind(group_id)
         .execute(&state.db)
         .await?
@@ -391,6 +425,15 @@ pub async fn delete_invite(
     if deleted == 0 {
         return Err(AppError::NotFound);
     }
+    moderation::record(
+        &state.db,
+        group_id,
+        user.id,
+        "invite_revoked",
+        None,
+        serde_json::json!({}),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -411,6 +454,9 @@ pub async fn join(
     .fetch_optional(&mut *tx)
     .await?;
     let (group_id, uses, max_uses) = invite.ok_or(AppError::NotFound)?;
+    if moderation::is_banned(&state.db, group_id, user.id).await? {
+        return Err(AppError::Forbidden);
+    }
 
     let already_member: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM members WHERE group_id = $1 AND user_id = $2)",

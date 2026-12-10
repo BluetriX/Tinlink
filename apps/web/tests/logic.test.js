@@ -342,3 +342,23 @@ test("send key", async () => {
   assert.equal(sendKeyLabel("enter"), "Enter");
   assert.equal(sendKeyLabel(undefined), "Ctrl+Enter");
 });
+
+test("moderation texts", async () => {
+  const { auditText, durationText, timedOut } = await import("../logic.js");
+  assert.equal(durationText(5), "5 min");
+  assert.equal(durationText(60), "1 h");
+  assert.equal(durationText(90), "1 h 30 min");
+  assert.equal(durationText(1440), "1 day");
+  assert.equal(durationText(10080), "7 days");
+  assert.equal(auditText({ action: "member_banned", actor_name: "Erik", target_name: "Bob", details: { reason: "spam" } }),
+    "Erik banned Bob (spam)");
+  assert.equal(auditText({ action: "member_timed_out", actor_name: "Erik", target_name: "Bob", details: { minutes: 60 } }),
+    "Erik put Bob in a timeout for 1 h");
+  assert.equal(auditText({ action: "role_assigned", actor_name: null, target_name: null, details: { role: "Mod" } }),
+    "Someone gave a former user the role Mod");
+  assert.equal(auditText({ action: "something_new", actor_name: "Erik", details: {} }), "Erik: something_new");
+  assert.ok(timedOut({ timeout_until: "2999-01-01T00:00:00Z" }));
+  assert.ok(!timedOut({ timeout_until: "2000-01-01T00:00:00Z" }));
+  assert.ok(!timedOut({ timeout_until: null }));
+  assert.ok(!timedOut(undefined));
+});

@@ -246,11 +246,13 @@ export const PERMISSIONS = [
   ["CREATE_OWN_CHANNELS", "Create own channels"],
   ["MANAGE_CHANNELS", "Manage channels"],
   ["MANAGE_MESSAGES", "Delete others' messages"],
-  ["MUTE_MEMBERS", "Mute members"],
+  ["MUTE_MEMBERS", "Mute and time out members"],
   ["MOVE_MEMBERS", "Move and disconnect members"],
   ["KICK_MEMBERS", "Kick members"],
+  ["BAN_MEMBERS", "Ban members"],
   ["MANAGE_ROLES", "Manage roles"],
   ["MANAGE_GROUP", "Manage group and invites"],
+  ["VIEW_AUDIT_LOG", "View audit log"],
   ["ADMINISTRATOR", "Administrator (everything)"],
 ];
 
@@ -651,6 +653,55 @@ export function notifyLevel(level, direct) {
 export function shouldNotify(level, direct, mentioned) {
   const effective = notifyLevel(level, direct);
   return effective === "all" || (effective === "mentions" && mentioned);
+}
+
+/** Timeout lengths offered to moderators, in minutes. */
+export const TIMEOUTS = [
+  [5, "5 minutes"], [60, "1 hour"], [1440, "1 day"], [10080, "1 week"],
+];
+
+/** Whether a member's timeout (ISO time or null) is still running. */
+export function timedOut(member, now = Date.now()) {
+  return Boolean(member?.timeout_until) && Date.parse(member.timeout_until) > now;
+}
+
+/** One line of the audit log, e.g. "Erik banned Bob (spam)". */
+export function auditText(entry) {
+  const actor = entry.actor_name || "Someone";
+  const target = entry.target_name || "a former user";
+  const d = entry.details || {};
+  const why = d.reason ? ` (${d.reason})` : "";
+  switch (entry.action) {
+    case "member_kicked": return `${actor} kicked ${target}`;
+    case "member_banned": return `${actor} banned ${target}${why}`;
+    case "member_unbanned": return `${actor} lifted the ban of ${target}`;
+    case "member_timed_out": return `${actor} put ${target} in a timeout for ${durationText(d.minutes)}${why}`;
+    case "member_timeout_lifted": return `${actor} ended the timeout of ${target}`;
+    case "member_voice_muted": return `${actor} server-muted ${target}`;
+    case "member_voice_unmuted": return `${actor} unmuted ${target}`;
+    case "member_disconnected": return `${actor} disconnected ${target} from voice`;
+    case "member_moved": return `${actor} moved ${target} to another channel`;
+    case "message_deleted": return `${actor} deleted a message of ${target}`;
+    case "role_created": return `${actor} created the role ${d.role}`;
+    case "role_updated": return `${actor} changed the role ${d.role}`;
+    case "role_deleted": return `${actor} deleted the role ${d.role}`;
+    case "role_assigned": return `${actor} gave ${target} the role ${d.role}`;
+    case "role_removed": return `${actor} took the role ${d.role} from ${target}`;
+    case "channel_created": return `${actor} created the channel ${d.channel}`;
+    case "channel_deleted": return `${actor} deleted the channel ${d.channel}`;
+    case "invite_created": return `${actor} created an invite`;
+    case "invite_revoked": return `${actor} revoked an invite`;
+    case "group_updated": return `${actor} changed the group settings`;
+    default: return `${actor}: ${entry.action}`;
+  }
+}
+
+/** "90 minutes" → "1 h 30 min"; whole days and hours stay short. */
+export function durationText(minutes) {
+  const m = Number(minutes) || 0;
+  if (m >= 1440 && m % 1440 === 0) return m === 1440 ? "1 day" : `${m / 1440} days`;
+  if (m >= 60) return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+  return `${m} min`;
 }
 
 /** Ways to send a message from the message box; the first is the default. */

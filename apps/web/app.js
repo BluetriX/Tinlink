@@ -4,7 +4,7 @@ import {
   COMPRESSORS, Gate, MutedSpeechDetector, SpeakingTracker, TypingTracker, can, cameraGrid, cameraSize, highlightRanges, searchTerms, inputName, isUnread,
   mentionCandidates, mentionQuery, shareBitrate,
   shareSize, sortMembers, typingText, mentionedNames, notifyLevel, shouldNotify, formatMessage, plainText, QUICK_REACTIONS, validEmoji, groupReactions, highlightCode, wrapSelection, zoomAt, clampView,
-  SEND_KEYS, isSendKey, sendKeyLabel,
+  SEND_KEYS, isSendKey, sendKeyLabel, timedOut,
 } from "./logic.js";
 import { createSettings, hasSettings } from "./admin.js";
 import { avatar, chooseAndUpload, imageUrl, initials } from "./images.js";
@@ -620,8 +620,14 @@ function renderMembers() {
     el("span", { class: `dot${m.online ? " online" : ""}` }),
     avatar(m, "medium"),
     el("span", { class: "ellipsis", textContent: m.display_name || m.name }),
+    timedOut(m) ? el("span", { class: "timeout-mark", title: `Timeout until ${new Date(m.timeout_until).toLocaleString()}`, textContent: "⏳" }) : null,
     other && m.online && !state.blocked.has(m.user_id) ? pokeButton(m.user_id) : null);
   }));
+  const mine = state.members.get(me);
+  $("timeout-hint").hidden = state.view !== "group" || !timedOut(mine);
+  if (timedOut(mine)) {
+    $("timeout-hint").textContent = `A moderator put you in a timeout until ${new Date(mine.timeout_until).toLocaleString()}. You can read and listen, but not write or speak.`;
+  }
 }
 
 function setChannels(list) {

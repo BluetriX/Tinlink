@@ -2,18 +2,23 @@
 // overwrites, and invites. Shown in place of the chat; the server enforces
 // every rule, the UI only hides or disables what would be refused anyway.
 import {
-  CHANNEL_PERMISSIONS, PERMISSIONS, can, canEditRole, formatPerms, memberPosition, overwriteState, parsePerms,
-  roleColor, setOverwriteState,
+  CHANNEL_PERMISSIONS, PERMISSIONS, TIMEOUTS, auditText, can, canEditRole, formatPerms, memberPosition, overwriteState,
+  parsePerms, roleColor, setOverwriteState, timedOut,
 } from "./logic.js";
 import { chooseAndUpload, imageUrl, initials } from "./images.js";
 
 const TABS = [
   ["overview", "Overview", (p) => can(p, "MANAGE_GROUP")],
   ["roles", "Roles", (p) => can(p, "MANAGE_ROLES")],
-  ["members", "Members", (p) => can(p, "MANAGE_ROLES") || can(p, "KICK_MEMBERS")],
+  ["members", "Members", (p) => ["MANAGE_ROLES", "KICK_MEMBERS", "BAN_MEMBERS", "MUTE_MEMBERS"].some((f) => can(p, f))],
   ["channels", "Channels", (p) => can(p, "MANAGE_CHANNELS")],
   ["invites", "Invites", (p) => can(p, "MANAGE_GROUP")],
+  ["bans", "Bans", (p) => can(p, "BAN_MEMBERS")],
+  ["audit", "Audit log", (p) => can(p, "VIEW_AUDIT_LOG")],
 ];
+
+/** Audit log entries fetched at a time. */
+const AUDIT_PAGE = 100;
 
 /** Whether the group permissions allow any settings tab. */
 export function hasSettings(perms) {
@@ -28,7 +33,7 @@ export function createSettings(ctx) {
   const { api, el, ask, tryText, setStatus, state } = ctx;
   // `dirty`: the user changed a field that is not saved yet; live updates
   // then fetch data but do not redraw over the edit.
-  const view = { open: false, tab: null, roles: [], invites: [], editing: null, dirty: false };
+  const view = { open: false, tab: null, roles: [], invites: [], bans: [], audit: [], auditDone: false, editing: null, dirty: false };
   const $ = (id) => document.getElementById(id);
   for (const type of ["input", "change"]) {
     $("settings-body").addEventListener(type, () => {
@@ -97,6 +102,17 @@ export function createSettings(ctx) {
       const invites = await call(() => api("GET", `/groups/${groupId}/invites`));
       if (Array.isArray(invites)) view.invites = invites;
     }
+    if (view.tab === "bans") {
+      const bans = await call(() => api("GET", `/groups/${groupId}/bans`));
+      if (Array.isArray(bans)) view.bans = bans;
+    }
+    if (view.tab === "audit") {
+      const entries = await call(() => api("GET", `/groups/${groupId}/audit-log?limit=${AUDIT_PAGE}`));
+      if (Array.isArray(entries)) {
+        view.audit = entries;
+        view.auditDone = entries.length < AUDIT_PAGE;
+      }
+    }
     if (!view.open || group()?.id !== groupId) return;
     if (keepEdits && view.dirty) return;
     render();
@@ -125,7 +141,7 @@ export function createSettings(ctx) {
           ctx.onClose();
         },
       }));
-    const body = { overview, roles, members, channels, invites }[view.tab]();
+    const body = { overview, roles, members, channels, invites, bans, audit }[view.tab]();
     $("settings-body").replaceChildren(...[body].flat());
   }
 
@@ -302,20 +318,106 @@ export function createSettings(ctx) {
           });
           return el("label", { class: "inline chip" }, box, ` ${r.name}`);
         });
-        const kick = can(perms(), "KICK_MEMBERS") && m.user_id !== me() && below ? el("button", {
+        const other = m.user_id !== me() && below;
+        const who = m.display_name || m.name;
+        const kick = can(perms(), "KICK_MEMBERS") && other ? el("button", {
           type: "button", class: "small danger", textContent: "Kick",
           onclick: async () => {
-            const ok = await ask({ title: `Kick ${m.display_name || m.name}?`, text: "They can rejoin with a new invite.", ok: "Kick" });
+            const ok = await ask({ title: `Kick ${who}?`, text: "They can rejoin with a new invite.", ok: "Kick" });
             if (ok) await call(() => api("DELETE", `/groups/${groupId}/members/${m.user_id}`), "Member removed");
           },
         }) : null;
+        const ban = can(perms(), "BAN_MEMBERS") && other ? el("button", {
+          type: "button", class: "small danger", textContent: "Ban",
+          onclick: () => banMember(m.user_id, who),
+        }) : null;
+        const running = timedOut(m);
+        const timeout = can(perms(), "MUTE_MEMBERS") && other ? el("button", {
+          type: "button", class: "small", textContent: running ? "End timeout" : "Timeout",
+          title: running ? "" : "Can read and listen, but not write, react, speak or share",
+          onclick: () => (running ? endTimeout(m.user_id) : timeoutMember(m.user_id, who)),
+        }) : null;
         return el("div", { class: "member-row", dataset: { user: m.name } },
           el("span", { class: `dot${m.online ? " online" : ""}` }),
-          el("strong", { textContent: m.display_name || m.name }),
+          el("strong", { textContent: who }),
           owner ? el("span", { class: "muted", textContent: " owner" }) : null,
+          running ? el("span", { class: "muted", textContent: ` timeout until ${new Date(m.timeout_until).toLocaleString()}` }) : null,
           el("span", { class: "chips" }, ...chips),
-          kick);
+          timeout, kick, ban);
       }));
+  }
+
+  async function banMember(userId, who) {
+    const values = await ask({
+      title: `Ban ${who}?`,
+      text: "They leave the group and cannot join again, not even with a new invite, until you lift the ban under Bans.",
+      fields: [{ id: "reason", label: "Reason (optional, for the audit log)" }],
+      ok: "Ban",
+    });
+    if (!values) return;
+    await call(() => api("PUT", `/groups/${group().id}/bans/${userId}`, { reason: values.reason || null }), `${who} banned`);
+  }
+
+  async function timeoutMember(userId, who) {
+    const values = await ask({
+      title: `Timeout for ${who}`,
+      text: "During the timeout they can read and listen, but not write, react, speak or share.",
+      fields: [
+        { id: "minutes", label: "Duration", options: TIMEOUTS.map(([m, label]) => [String(m), label]), value: "60" },
+        { id: "reason", label: "Reason (optional, for the audit log)" },
+      ],
+      ok: "Start timeout",
+    });
+    if (!values) return;
+    await call(() => api("PUT", `/groups/${group().id}/members/${userId}/timeout`,
+      { minutes: Number(values.minutes), reason: values.reason || null }), `${who} is in a timeout`);
+  }
+
+  async function endTimeout(userId) {
+    await call(() => api("PUT", `/groups/${group().id}/members/${userId}/timeout`, { minutes: 0 }), "Timeout ended");
+  }
+
+  // ---------------------------------------------------------------- bans
+
+  function bans() {
+    const groupId = group().id;
+    const rows = view.bans.map((b) => el("div", { class: "member-row" },
+      el("strong", { textContent: b.display_name || b.name }),
+      el("span", { class: "muted", textContent: ` ${new Date(b.created_at).toLocaleDateString()}${b.reason ? ` · ${b.reason}` : ""}` }),
+      el("span", { class: "spacer" }),
+      el("button", {
+        type: "button", class: "small", textContent: "Lift ban",
+        onclick: async () => {
+          if (await call(() => api("DELETE", `/groups/${groupId}/bans/${b.id}`), "Ban lifted")) reload();
+        },
+      })));
+    return section("Banned users",
+      el("p", { class: "hint", textContent: "Ban members under Members. Banned users cannot join with any invite." }),
+      ...(rows.length ? rows : [el("p", { class: "muted", textContent: "Nobody is banned." })]));
+  }
+
+  // ----------------------------------------------------------- audit log
+
+  function audit() {
+    const groupId = group().id;
+    const rows = view.audit.map((e) => el("div", { class: "audit-row" },
+      el("span", { class: "muted", textContent: new Date(e.created_at).toLocaleString() }),
+      el("span", { textContent: auditText(e) })));
+    const more = view.auditDone ? null : el("button", {
+      type: "button", class: "small", textContent: "Older entries",
+      onclick: async () => {
+        const last = view.audit[view.audit.length - 1];
+        const entries = await call(() => api("GET", `/groups/${groupId}/audit-log?limit=${AUDIT_PAGE}&before=${last.id}`));
+        if (!Array.isArray(entries)) return;
+        view.audit.push(...entries);
+        view.auditDone = entries.length < AUDIT_PAGE;
+        render();
+      },
+    });
+    return section("Audit log",
+      el("p", { class: "hint", textContent: "Moderation and settings changes in this group, newest first." }),
+      ...(rows.length ? rows : [el("p", { class: "muted", textContent: "Nothing yet." })]),
+      more);
   }
 
   // ------------------------------------------------------------ channels

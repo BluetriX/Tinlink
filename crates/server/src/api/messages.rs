@@ -526,6 +526,17 @@ pub async fn delete(
         .bind(message_id)
         .execute(&state.db)
         .await?;
+    if let (Some(group_id), true) = (access.group_id, author != Some(user.id)) {
+        crate::api::moderation::record(
+            &state.db,
+            group_id,
+            user.id,
+            "message_deleted",
+            author,
+            serde_json::json!({ "channel_id": channel_id }),
+        )
+        .await;
+    }
     state.events.chat(
         EventKind::MessageDeleted,
         access.group_id,

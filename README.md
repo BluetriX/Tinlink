@@ -120,6 +120,10 @@ serialized as flag names, e.g. `"VIEW_CHANNEL | SEND_MESSAGES"`.
 | GET, PATCH, DELETE | `/groups/{id}` | Group details (incl. my permissions and `my_position`), settings, delete (owner) |
 | GET | `/groups/{id}/members` | Members with role ids and `online` |
 | DELETE | `/groups/{id}/members/{user}` | Leave or kick |
+| PUT | `/groups/{id}/members/{user}/timeout` | Timeout `{"minutes": 60, "reason": "..."}` (0 ends it, max 28 days; MUTE_MEMBERS): the member can read and listen, but not write, react, speak or share; members list `timeout_until` |
+| GET | `/groups/{id}/bans` | Banned users with reason (BAN_MEMBERS) |
+| PUT, DELETE | `/groups/{id}/bans/{user}` | Ban `{"reason"}` (removes the member, invites stop working for them) or lift a ban |
+| GET | `/groups/{id}/audit-log?before=&limit=` | Moderation and settings changes, newest first (VIEW_AUDIT_LOG) |
 | PUT, DELETE | `/groups/{id}/members/{user}/roles/{role}` | Assign or remove a role |
 | GET, POST | `/groups/{id}/invites` | Usable invites, create an invite (`max_uses`, `expires_in_hours`) |
 | DELETE | `/groups/{id}/invites/{code}` | Revoke an invite |
@@ -240,7 +244,7 @@ Tests of the pure logic run with `node --test apps/web/tests/*.test.js`.
 
 1. Core server, permissions, files, web client (done)
 2. End-to-end encryption of messages, files and media (done)
-3. Moderation: bans, timeouts, audit log
+3. Moderation: bans, timeouts, audit log (done)
 4. Push notifications and an installable web app for phones
 5. Native clients, then federation
 

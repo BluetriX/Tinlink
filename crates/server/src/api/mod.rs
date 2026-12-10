@@ -7,6 +7,7 @@ mod groups;
 mod images;
 mod keys;
 mod messages;
+mod moderation;
 mod poke;
 mod privacy;
 mod roles;
@@ -167,6 +168,16 @@ pub fn router() -> Router<AppState> {
             "/users/me/blocks/{user_id}",
             put(privacy::block).delete(privacy::unblock),
         )
+        .route("/groups/{group_id}/bans", get(moderation::list_bans))
+        .route(
+            "/groups/{group_id}/bans/{user_id}",
+            put(moderation::ban).delete(moderation::unban),
+        )
+        .route(
+            "/groups/{group_id}/members/{user_id}/timeout",
+            put(moderation::set_timeout),
+        )
+        .route("/groups/{group_id}/audit-log", get(moderation::audit_log))
         .route("/livekit/webhook", post(webhook::receive))
 }
 

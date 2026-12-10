@@ -33,6 +33,8 @@ bitflags! {
         /// Manage roles ranked below the member's highest role.
         const MANAGE_ROLES        = 1 << 13;
         const MANAGE_GROUP        = 1 << 14;
+        /// Read the group's audit log.
+        const VIEW_AUDIT_LOG      = 1 << 15;
         const ADMINISTRATOR       = 1 << 63;
     }
 }
@@ -45,6 +47,13 @@ impl Permissions {
         .union(Self::CONNECT)
         .union(Self::SPEAK)
         .union(Self::SHARE_SCREEN);
+
+    /// What a member in a timeout loses: they may still read and listen.
+    pub const TIMEOUT_DENIED: Self = Self::SEND_MESSAGES
+        .union(Self::ATTACH_FILES)
+        .union(Self::SPEAK)
+        .union(Self::SHARE_SCREEN)
+        .union(Self::CREATE_OWN_CHANNELS);
 
     /// Permissions granted to the creator inside a user-created channel.
     pub const CHANNEL_OWNER: Self = Self::MANAGE_CHANNELS

@@ -2187,3 +2187,25 @@ ul.own-files li button.small {
 #composer.blocked textarea {
   opacity: 0.6;
 }
+
+/* Moderation: timeouts and the audit log. */
+.timeout-hint {
+  margin: 6px 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--warn-bg, rgba(255, 170, 0, 0.15));
+  font-size: 0.9em;
+}
+.timeout-mark {
+  font-size: 0.8em;
+}
+.audit-row {
+  display: flex;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.2));
+}
+.audit-row > .muted {
+  flex: none;
+  min-width: 11em;
+}

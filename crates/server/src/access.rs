@@ -1,6 +1,7 @@
 //! Loads membership and roles from the database and resolves permissions.
 
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use tinlink_protocol::permissions::OverwriteTarget;
 use tinlink_protocol::{Overwrite, Permissions, compute_channel_permissions};
 use uuid::Uuid;
@@ -24,21 +25,23 @@ pub struct Member {
     pub everyone_perms: Permissions,
     /// Roles of the member except @everyone: (role id, position, permissions).
     pub roles: Vec<(Uuid, i32, Permissions)>,
+    /// Set while a moderator's timeout lasts.
+    pub timeout_until: Option<OffsetDateTime>,
 }
 
 impl Member {
     /// Loads the member, or returns `NotFound` if the user is not in the group.
     /// Not-found instead of forbidden avoids leaking which groups exist.
     pub async fn load(db: &PgPool, group_id: Uuid, user_id: Uuid) -> AppResult<Self> {
-        let owner: Option<Uuid> = sqlx::query_scalar(
-            "SELECT g.owner_id FROM groups g JOIN members m ON m.group_id = g.id
+        let row: Option<(Uuid, Option<OffsetDateTime>)> = sqlx::query_as(
+            "SELECT g.owner_id, m.timeout_until FROM groups g JOIN members m ON m.group_id = g.id
              WHERE g.id = $1 AND m.user_id = $2",
         )
         .bind(group_id)
         .bind(user_id)
         .fetch_optional(db)
         .await?;
-        let owner = owner.ok_or(AppError::NotFound)?;
+        let (owner, timeout_until) = row.ok_or(AppError::NotFound)?;
 
         let everyone: i64 = sqlx::query_scalar("SELECT permissions FROM roles WHERE id = $1")
             .bind(group_id)
@@ -62,7 +65,17 @@ impl Member {
                 .into_iter()
                 .map(|(id, pos, p)| (id, pos, from_db(p)))
                 .collect(),
+            timeout_until: timeout_until.filter(|until| *until > OffsetDateTime::now_utc()),
         })
+    }
+
+    /// Removes what a running timeout takes away.
+    fn apply_timeout(&self, perms: Permissions) -> Permissions {
+        if self.timeout_until.is_some() {
+            perms - Permissions::TIMEOUT_DENIED
+        } else {
+            perms
+        }
     }
 
     /// Group-wide permissions (no channel overwrites). The owner has all.
@@ -77,7 +90,7 @@ impl Member {
         if base.contains(Permissions::ADMINISTRATOR) {
             Permissions::all()
         } else {
-            base
+            self.apply_timeout(base)
         }
     }
 
@@ -108,13 +121,18 @@ impl Member {
         }
         let overwrites = load_overwrites(db, channel_id).await?;
         let roles: Vec<(Uuid, Permissions)> = self.roles.iter().map(|r| (r.0, r.2)).collect();
-        Ok(compute_channel_permissions(
+        let perms = compute_channel_permissions(
             &self.group_id,
             self.everyone_perms,
             &self.user_id,
             &roles,
             &overwrites,
-        ))
+        );
+        if perms.contains(Permissions::ADMINISTRATOR) {
+            Ok(perms)
+        } else {
+            Ok(self.apply_timeout(perms))
+        }
     }
 }
 

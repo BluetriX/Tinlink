@@ -328,3 +328,128 @@ async fn moderation_without_livekit_api_is_reported(db: PgPool) {
         .await;
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
 }
+
+#[sqlx::test(migrator = "tinlink_server::MIGRATOR")]
+async fn bans_keep_members_out(db: PgPool) {
+    let app = TestApp::new(db);
+    let (owner, _) = app.register("owner").await;
+    let (modr, mod_id) = app.register("modr").await;
+    let (alice, alice_id) = app.register("alice").await;
+    let group = app.create_group(&owner, "G").await;
+    app.invite_and_join(&owner, &group, &modr).await;
+    app.invite_and_join(&owner, &group, &alice).await;
+    create_role(&app, &owner, &group, &mod_id, "BAN_MEMBERS", 5).await;
+    let bans = format!("/api/groups/{group}/bans");
+
+    // Members without BAN_MEMBERS or a higher role cannot ban.
+    let res = app
+        .put(&format!("{bans}/{mod_id}"), &alice, json!({}))
+        .await;
+    assert_eq!(res.status, StatusCode::FORBIDDEN);
+
+    let res = app
+        .put(
+            &format!("{bans}/{alice_id}"),
+            &modr,
+            json!({ "reason": "spam" }),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{:?}", res.body);
+    let res = app.get(&bans, &modr).await;
+    assert_eq!(res.body[0]["id"], alice_id.as_str());
+    assert_eq!(res.body[0]["reason"], "spam");
+    // Alice is out and cannot come back with a fresh invite.
+    assert_eq!(
+        app.get(&format!("/api/groups/{group}"), &alice)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let res = app
+        .post(&format!("/api/groups/{group}/invites"), &owner, json!({}))
+        .await;
+    let code = res.body["code"].as_str().unwrap().to_owned();
+    let join = format!("/api/invites/{code}/join");
+    assert_eq!(
+        app.post(&join, &alice, json!({})).await.status,
+        StatusCode::FORBIDDEN
+    );
+
+    // After an unban the invite works again.
+    let res = app.delete(&format!("{bans}/{alice_id}"), &modr).await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        app.post(&join, &alice, json!({})).await.status,
+        StatusCode::OK
+    );
+
+    // The audit log records both, readable only with VIEW_AUDIT_LOG.
+    let log = format!("/api/groups/{group}/audit-log");
+    assert_eq!(app.get(&log, &modr).await.status, StatusCode::FORBIDDEN);
+    let res = app.get(&log, &owner).await;
+    assert_eq!(res.status, StatusCode::OK);
+    let actions: Vec<&str> = res
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        &actions[..3],
+        ["member_unbanned", "invite_created", "member_banned"]
+    );
+    assert_eq!(res.body[2]["target_id"], alice_id.as_str());
+    assert_eq!(res.body[2]["details"]["reason"], "spam");
+}
+
+#[sqlx::test(migrator = "tinlink_server::MIGRATOR")]
+async fn timeouts_take_writing_and_speaking(db: PgPool) {
+    let (app, _calls) = app_with_mock(db).await;
+    let (owner, _) = app.register("owner").await;
+    let (alice, alice_id) = app.register("alice").await;
+    let group = app.create_group(&owner, "G").await;
+    app.invite_and_join(&owner, &group, &alice).await;
+    let general = app.channel_id(&owner, &group, "general").await.unwrap();
+    let msgs = format!("/api/channels/{general}/messages");
+    let timeout = format!("/api/groups/{group}/members/{alice_id}/timeout");
+
+    let res = app.put(&timeout, &alice, json!({ "minutes": 10 })).await;
+    assert_eq!(res.status, StatusCode::FORBIDDEN, "not on oneself");
+    let res = app
+        .put(
+            &timeout,
+            &owner,
+            json!({ "minutes": 10, "reason": "calm down" }),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{:?}", res.body);
+
+    let res = app.post(&msgs, &alice, json!({ "content": "hi" })).await;
+    assert_eq!(res.status, StatusCode::FORBIDDEN);
+    assert_eq!(app.get(&msgs, &alice).await.status, StatusCode::OK);
+    assert_eq!(token_sources(&app, &general, &alice).await, json!([]));
+    let res = app
+        .get(&format!("/api/groups/{group}/members"), &owner)
+        .await;
+    let member = res
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["user_id"] == alice_id.as_str())
+        .unwrap();
+    assert!(member["timeout_until"].is_string());
+
+    let res = app.put(&timeout, &owner, json!({ "minutes": 0 })).await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT);
+    let res = app.post(&msgs, &alice, json!({ "content": "hi" })).await;
+    assert_eq!(res.status, StatusCode::CREATED);
+
+    let res = app
+        .get(&format!("/api/groups/{group}/audit-log"), &owner)
+        .await;
+    assert_eq!(res.body[0]["action"], "member_timeout_lifted");
+    assert_eq!(res.body[1]["action"], "member_timed_out");
+    assert_eq!(res.body[1]["details"]["minutes"], 10);
+}
