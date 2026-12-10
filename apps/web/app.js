@@ -1064,6 +1064,7 @@ function renderMessage(m) {
       m.reply ? renderReplyQuote(m.reply) : null,
       m.locked ? el("div", { class: "text muted", textContent: "Encrypted message; its key has not reached this browser yet." })
         : m.content ? el("div", { class: "text" }, ...renderFormatted(formatMessage(m.content))) : null,
+      m.sticker ? renderSticker(m.sticker) : null,
       ...(m.attachments || []).map(renderAttachment),
       renderReactions(m)));
 }
@@ -1263,7 +1264,8 @@ function renderReplyBar() {
 }
 
 function replyQuoteText(m) {
-  const text = plainText(formatMessage(m.content || "")).replace(/\s+/g, " ").trim();
+  const text = plainText(formatMessage(m.content || "")).replace(/\s+/g, " ").trim()
+    || (m.sticker ? `GIF ${m.sticker.name}` : "");
   return text.length > REPLY_QUOTE_LEN ? `${text.slice(0, REPLY_QUOTE_LEN - 1)}…` : text;
 }
 
@@ -1530,6 +1532,166 @@ $("composer").addEventListener("submit", async (ev) => {
     send.disabled = false;
   }
 });
+
+// ------------------------------------------------------- GIFs and stickers
+
+/** Sticker lists per group id, fetched when the picker opens. */
+const stickerCache = new Map();
+/** Largest GIF a group may store (the server checks too). */
+const MAX_STICKER_BYTES = 2 * 1024 * 1024;
+
+/** A sticker reference from a message body, or null when malformed. */
+function validSticker(s) {
+  const uuid = /^[0-9a-f-]{36}$/i;
+  if (!s || typeof s.image_id !== "string" || !uuid.test(s.image_id)) return null;
+  return { id: String(s.id || ""), image_id: s.image_id, name: String(s.name || "").slice(0, 32) };
+}
+
+function renderSticker(s) {
+  const img = el("img", { class: "sticker", src: imageUrl(s.image_id), alt: s.name, title: s.name, loading: "lazy" });
+  img.addEventListener("error", () => img.replaceWith(el("span", { class: "muted", textContent: `(GIF ${s.name} was removed)` })));
+  return el("div", { class: "attachment" }, img);
+}
+
+async function stickersOf(groupId) {
+  if (!stickerCache.has(groupId)) {
+    const list = await run(() => api("GET", `/groups/${groupId}/stickers`));
+    stickerCache.set(groupId, Array.isArray(list) ? list : []);
+  }
+  return stickerCache.get(groupId);
+}
+
+/** Groups whose stickers the picker shows: the open group, or all in direct messages. */
+function pickerGroups() {
+  return state.channel?.direct ? state.groups : state.group ? [state.group] : [];
+}
+
+let gifQuery = "";
+
+async function renderGifPicker() {
+  const picker = document.querySelector(".gif-picker");
+  if (!picker) return;
+  const groups = pickerGroups();
+  const lists = await Promise.all(groups.map((g) => stickersOf(g.id)));
+  const query = gifQuery.trim().toLowerCase();
+  const sections = [];
+  groups.forEach((g, i) => {
+    const full = state.groups.find((x) => x.id === g.id) || g;
+    const canManage = can(full.permissions, "MANAGE_GROUP");
+    const items = lists[i].filter((s) => !query || s.name.includes(query));
+    if (groups.length > 1 && !items.length) return;
+    sections.push(el("div", { class: "gif-section" },
+      groups.length > 1 ? el("div", { class: "muted", textContent: g.name }) : null,
+      el("div", { class: "gif-grid" }, ...items.map((s) => el("div", { class: "gif-item" },
+        el("button", {
+          type: "button", title: s.name,
+          onclick: () => sendSticker(s),
+        }, el("img", { src: imageUrl(s.image_id), alt: s.name, loading: "lazy" })),
+        canManage || s.created_by === state.session?.user.id ? el("button", {
+          type: "button", class: "gif-remove", title: `Remove ${s.name} from the group`, textContent: "×",
+          onclick: () => removeSticker(g.id, s),
+        }) : null)))));
+  });
+  if (!sections.length) {
+    sections.push(el("p", { class: "muted", textContent: query ? "No GIF with that name." : "No GIFs yet. Add the first one." }));
+  }
+  picker.querySelector(".gif-body").replaceChildren(...sections);
+}
+
+function closeGifPicker() {
+  document.querySelector(".gif-picker")?.remove();
+  document.removeEventListener("pointerdown", gifOutside, true);
+}
+function gifOutside(ev) {
+  const picker = document.querySelector(".gif-picker");
+  if (picker && !picker.contains(ev.target) && ev.target !== $("gif-button")) closeGifPicker();
+}
+
+$("gif-button").addEventListener("click", () => {
+  if (document.querySelector(".gif-picker")) {
+    closeGifPicker();
+    return;
+  }
+  const search = el("input", { type: "search", placeholder: "Search GIFs", value: gifQuery, maxLength: 32 });
+  search.addEventListener("input", () => {
+    gifQuery = search.value;
+    renderGifPicker();
+  });
+  search.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeGifPicker(); });
+  const addable = !state.channel?.direct && can(state.group?.permissions, "ATTACH_FILES");
+  const picker = el("div", { class: "gif-picker" },
+    el("div", { class: "row" }, search,
+      addable ? el("button", { type: "button", class: "small", textContent: "Add", title: "Add a GIF or image to this group", onclick: addSticker }) : null),
+    el("div", { class: "gif-body" }));
+  document.body.append(picker);
+  const rect = $("gif-button").getBoundingClientRect();
+  picker.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - picker.offsetWidth - 8))}px`;
+  picker.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+  document.addEventListener("pointerdown", gifOutside, true);
+  search.focus();
+  renderGifPicker();
+});
+
+async function sendSticker(s) {
+  const ch = state.channel;
+  if (!ch) return;
+  closeGifPicker();
+  try {
+    const body = await outgoing(ch.id, "", [], replyInfo(state.replyTo),
+      { sticker: { id: s.id, image_id: s.image_id, name: s.name } });
+    const message = await openMessage(await api("POST", `/channels/${ch.id}/messages`, body));
+    cancelReply();
+    addMessage(message);
+    ch.last_message_id = message.id;
+    ch.last_read_id = message.id;
+    $("messages").scrollTop = $("messages").scrollHeight;
+  } catch (e) {
+    setStatus(e.message || String(e), true);
+  }
+}
+
+function addSticker() {
+  const groupId = state.group?.id;
+  if (!groupId) return;
+  const input = el("input", { type: "file", accept: "image/gif,image/png,image/webp,image/jpeg" });
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    if (file.size > MAX_STICKER_BYTES) {
+      setStatus(`${file.name} is larger than 2 MB.`, true);
+      return;
+    }
+    closeGifPicker();
+    const image = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    await ask({
+      title: "Add GIF to the group",
+      text: el("img", { class: "sticker", src: image, alt: "" }),
+      fields: [{ id: "name", label: "Name (for searching)", value: file.name.replace(/\.[^.]+$/, "").slice(0, 32).toLowerCase() }],
+      ok: "Add",
+      submit: (v) => {
+        if (!v.name) return "Enter a name.";
+        return tryText(async () => {
+          await api("POST", `/groups/${groupId}/stickers`, { name: v.name, image });
+          stickerCache.delete(groupId);
+          setStatus(`GIF ${v.name.toLowerCase()} added`);
+        });
+      },
+    });
+  });
+  input.click();
+}
+
+async function removeSticker(groupId, s) {
+  closeGifPicker();
+  const ok = await ask({ title: `Remove GIF ${s.name}?`, text: "Messages that used it show a note instead.", ok: "Remove" });
+  if (!ok) return;
+  if (await run(() => api("DELETE", `/groups/${groupId}/stickers/${s.id}`)) !== undefined) stickerCache.delete(groupId);
+}
 
 // ---------------------------------------------------- mention autocomplete
 
@@ -1973,7 +2135,7 @@ function notifyMention(m) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const ch = state.channels.find((c) => c.id === m.channel_id);
   const dm = state.dms.find((d) => d.id === m.channel_id);
-  const body = (m.content || "").slice(0, 200) || "(attachment)";
+  const body = (m.content || "").slice(0, 200) || (m.sticker ? `GIF ${m.sticker.name}` : "(attachment)");
   const title = dm ? `${m.author_name || "Someone"} (direct message)`
     : `${m.author_name || "Someone"}${ch ? ` in #${ch.name}` : ""}`;
   showNotification(title, body, m.id, m.channel_id, () => openNotified(m.channel_id));
@@ -2587,6 +2749,10 @@ function onGatewayEvent(e) {
     case "privacy_updated":
       loadPrivacy();
       break;
+    case "stickers_changed":
+      stickerCache.delete(e.group_id);
+      if (document.querySelector(".gif-picker")) renderGifPicker();
+      break;
     case "channel_keys_added":
       onChannelKeysAdded(e.channel_id);
       break;
@@ -2625,7 +2791,7 @@ function requireApproval() {
   if (!state.keyring?.approved) throw new Error("Approve this browser for encryption first (click your name).");
 }
 
-async function outgoing(channelId, content, files = [], reply = null) {
+async function outgoing(channelId, content, files = [], reply = null, extra = {}) {
   requireApproval();
   const names = mentionedNames(content);
   const users = [...state.members.values(), ...state.dms.map((d) => d.user)];
@@ -2635,6 +2801,7 @@ async function outgoing(channelId, content, files = [], reply = null) {
   const mentions = [...new Set(mentioned)];
   const body = files?.length ? { text: content, files } : { text: content };
   if (reply) body.reply = reply;
+  Object.assign(body, extra);
   return { ...(await state.keyring.encrypt(channelId, body)), mentions };
 }
 
@@ -2650,6 +2817,7 @@ async function openMessage(m) {
       m.poke = body.poke === true;
       applyFiles(m, body.files);
       m.reply = validReply(body.reply);
+      m.sticker = validSticker(body.sticker);
       m.opened = true;
       m.locked = false;
     } catch {

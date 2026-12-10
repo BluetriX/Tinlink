@@ -36,30 +36,29 @@ pub struct SetImage {
 /// Decodes a data URL and returns the content type detected from the bytes;
 /// the type claimed in the URL is ignored.
 pub fn decode_image(data_url: &str) -> AppResult<(&'static str, Vec<u8>)> {
+    decode_image_max(data_url, MAX_IMAGE_BYTES)
+}
+
+/// Like `decode_image`, with another size limit.
+pub fn decode_image_max(data_url: &str, max: usize) -> AppResult<(&'static str, Vec<u8>)> {
+    let too_large = || AppError::bad_request(format!("image is larger than {} KB", max / 1024));
     let b64 = data_url
         .strip_prefix("data:")
         .and_then(|rest| rest.split_once(";base64,"))
         .map(|(_, b64)| b64)
         .ok_or_else(|| AppError::bad_request("image must be a base64 data URL"))?;
-    if b64.len() > MAX_IMAGE_BYTES * 4 / 3 + 4 {
+    if b64.len() > max * 4 / 3 + 4 {
         return Err(too_large());
     }
     let data = STANDARD
         .decode(b64)
         .map_err(|_| AppError::bad_request("image is not valid base64"))?;
-    if data.len() > MAX_IMAGE_BYTES {
+    if data.len() > max {
         return Err(too_large());
     }
     let content_type = sniff(&data)
         .ok_or_else(|| AppError::bad_request("image must be PNG, JPEG, GIF or WebP"))?;
     Ok((content_type, data))
-}
-
-fn too_large() -> AppError {
-    AppError::bad_request(format!(
-        "image is larger than {} KB",
-        MAX_IMAGE_BYTES / 1024
-    ))
 }
 
 fn sniff(data: &[u8]) -> Option<&'static str> {

@@ -692,6 +692,7 @@ export function auditText(entry) {
     case "invite_created": return `${actor} created an invite`;
     case "invite_revoked": return `${actor} revoked an invite`;
     case "group_updated": return `${actor} changed the group settings`;
+    case "sticker_deleted": return `${actor} removed the GIF ${d.name} of ${target}`;
     default: return `${actor}: ${entry.action}`;
   }
 }

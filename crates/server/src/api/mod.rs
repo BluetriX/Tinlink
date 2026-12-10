@@ -11,6 +11,7 @@ mod moderation;
 mod poke;
 mod privacy;
 mod roles;
+mod stickers;
 mod voice;
 mod webhook;
 
@@ -178,6 +179,19 @@ pub fn router() -> Router<AppState> {
             put(moderation::set_timeout),
         )
         .route("/groups/{group_id}/audit-log", get(moderation::audit_log))
+        .route(
+            "/groups/{group_id}/stickers",
+            // A data URL of up to 2 MB, base64 encoded.
+            get(stickers::list)
+                .post(stickers::create)
+                .layer(DefaultBodyLimit::max(
+                    stickers::MAX_STICKER_BYTES * 4 / 3 + 4096,
+                )),
+        )
+        .route(
+            "/groups/{group_id}/stickers/{sticker_id}",
+            delete(stickers::delete),
+        )
         .route("/livekit/webhook", post(webhook::receive))
 }
 

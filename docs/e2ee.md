@@ -170,6 +170,14 @@ type, size and key go into the message plaintext:
 
 An edit carries the same `files` again.
 
+### Stickers
+
+A GIF or sticker from the group's collection travels as
+`"sticker": {"id": sticker_id, "image_id": image_id, "name": "party"}` in the
+message plaintext. The image itself belongs to the group's collection and is
+stored like a group icon, not end-to-end encrypted; the server does not
+learn who sent which sticker where.
+
 ## Server API
 
 | Request | Purpose |

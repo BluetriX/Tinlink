@@ -57,6 +57,8 @@ pub enum EventKind {
     /// the sender, `data.content` an optional message encrypted with the
     /// key of their direct message channel `channel_id`.
     Poke,
+    /// A group's GIF and sticker collection changed; clients refetch it.
+    StickersChanged,
     /// The privacy settings of `user_id` changed (blocks, pokes); only that
     /// user receives it.
     PrivacyUpdated,

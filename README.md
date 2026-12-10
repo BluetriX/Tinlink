@@ -124,6 +124,8 @@ serialized as flag names, e.g. `"VIEW_CHANNEL | SEND_MESSAGES"`.
 | GET | `/groups/{id}/bans` | Banned users with reason (BAN_MEMBERS) |
 | PUT, DELETE | `/groups/{id}/bans/{user}` | Ban `{"reason"}` (removes the member, invites stop working for them) or lift a ban |
 | GET | `/groups/{id}/audit-log?before=&limit=` | Moderation and settings changes, newest first (VIEW_AUDIT_LOG) |
+| GET, POST | `/groups/{id}/stickers` | The group's GIF and sticker collection; add `{"name", "image": data URL}` (PNG, JPEG, GIF, WebP up to 2 MB; ATTACH_FILES) |
+| DELETE | `/groups/{id}/stickers/{sticker}` | Remove one (uploader or MANAGE_GROUP) |
 | PUT, DELETE | `/groups/{id}/members/{user}/roles/{role}` | Assign or remove a role |
 | GET, POST | `/groups/{id}/invites` | Usable invites, create an invite (`max_uses`, `expires_in_hours`) |
 | DELETE | `/groups/{id}/invites/{code}` | Revoke an invite |
